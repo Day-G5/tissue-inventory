@@ -41,39 +41,48 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE INDEX IF NOT EXISTS idx_products_name     ON products (name);
 CREATE INDEX IF NOT EXISTS idx_products_category ON products (category);
 
--- Sales (append-only).
-CREATE TABLE IF NOT EXISTS sales (
+-- Orders. An order is raised first (status 'pending'), its receipt is printed
+-- for approval, then stock is released (status 'released') which is the sale.
+-- Pending orders live only on the shop device; only released orders sync up.
+CREATE TABLE IF NOT EXISTS orders (
   id             TEXT PRIMARY KEY,
   location_id    TEXT NOT NULL,
-  user_id        TEXT NOT NULL,
+  order_no       TEXT NOT NULL,
+  customer_name  TEXT,
+  user_id        TEXT NOT NULL,          -- who raised the order
+  status         TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'released', 'cancelled')),
   total_kobo     INTEGER NOT NULL,
   payment_method TEXT CHECK (payment_method IN ('cash', 'transfer')),
   note           TEXT,
-  receipt_no     TEXT NOT NULL,
   created_at     TEXT NOT NULL,
+  released_at    TEXT,                   -- when stock was released (the sale time)
+  released_by    TEXT,                   -- who approved/released
   FOREIGN KEY (user_id) REFERENCES users (id)
 );
-CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales (created_at);
-CREATE INDEX IF NOT EXISTS idx_sales_user       ON sales (user_id);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_released_at ON orders (released_at);
+CREATE INDEX IF NOT EXISTS idx_orders_status     ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_orders_user       ON orders (user_id);
 
--- Sale line items (append-only). unit_price snapshotted at sale time.
-CREATE TABLE IF NOT EXISTS sale_items (
+-- Order line items. unit_price snapshotted when the order is raised.
+CREATE TABLE IF NOT EXISTS order_items (
   id              TEXT PRIMARY KEY,
-  sale_id         TEXT NOT NULL,
+  order_id        TEXT NOT NULL,
   product_id      TEXT NOT NULL,
   qty             INTEGER NOT NULL,
   unit_price_kobo INTEGER NOT NULL,
   line_total_kobo INTEGER NOT NULL,
-  FOREIGN KEY (sale_id)    REFERENCES sales (id),
+  FOREIGN KEY (order_id)   REFERENCES orders (id),
   FOREIGN KEY (product_id) REFERENCES products (id)
 );
-CREATE INDEX IF NOT EXISTS idx_sale_items_sale    ON sale_items (sale_id);
-CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items (product_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_order   ON order_items (order_id);
+CREATE INDEX IF NOT EXISTS idx_order_items_product ON order_items (product_id);
 
 -- Stock movements: APPEND-ONLY event log. The heart of inventory tracking.
 --   type 'in'   -> stock received       (qty_delta > 0)
 --   type 'out'  -> non-sale removal      (qty_delta < 0, reason required)
---   type 'sale' -> sold via a sale       (qty_delta < 0, sale_id set)
+--   type 'sale' -> released via an order (qty_delta < 0, order_id set)
 CREATE TABLE IF NOT EXISTS stock_movements (
   id             TEXT PRIMARY KEY,
   location_id    TEXT NOT NULL,
@@ -82,7 +91,7 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   qty_delta      INTEGER NOT NULL,
   unit_cost_kobo INTEGER,
   reason         TEXT,
-  sale_id        TEXT,
+  order_id       TEXT,
   user_id        TEXT NOT NULL,
   created_at     TEXT NOT NULL,
   FOREIGN KEY (product_id) REFERENCES products (id),

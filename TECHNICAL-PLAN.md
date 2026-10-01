@@ -87,6 +87,13 @@ Tissue-Inventory/
 
 ## 5. Data model
 
+> **Update (1 Oct 2026):** following client feedback, the `sales`/`sale_items`
+> tables were replaced by `orders`/`order_items` with a `status`
+> (`pending` → `released` → `cancelled`). An order is raised (pending, receipt
+> printed for approval), then **released** — release is the sale: it writes the
+> `sale` stock movements, decrements inventory, and is the only point that syncs
+> up. The canonical schema is in `packages/db/migrations/0001_init.sql`.
+
 Shared shape across local SQLite and cloud D1. IDs are **UUIDv7** (sortable, generated offline — no central counter needed). Money stored as **integer kobo** (avoid float rounding). Timestamps are **UTC ISO-8601**.
 
 ### 5.1 Core tables

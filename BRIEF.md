@@ -1,16 +1,16 @@
 # Project Brief — Sales & Inventory Management System
 
-**Prepared for:** Mr. Selzing Musa
+**Prepared for:** Timsur Farms (c/o Mr. Selzing Musa)
 **Prepared by:** Mr. Ayodeji Kayode-Edwards
 **Date:** 1 October 2026
-**Status:** Draft v1 — awaiting client feedback
-**Budget:** ₦150,000 (one hundred and fifty thousand naira)
+**Status:** v1 — scope confirmed with client (1 Oct 2026)
+**Budget:** ₦100,000 (one hundred thousand naira)
 
 ---
 
 ## 1. Overview
 
-A sales and inventory management system for a tissue/paper-products business. The system records **stock coming in**, **stock going out**, and **every sale**, and keeps a **detailed, accountable record** of who did what — which staff member entered stock, who sold which items, what is selling fastest, what is running low, and how the business is performing over time.
+A sales and inventory management system for **Timsur Farms**. The system records **stock coming in**, **stock going out**, and **every sale**, and keeps a **detailed, accountable record** of who did what — which staff member entered stock, who sold which items, what is selling fastest, what is running low, and how the business is performing over time. Sales follow an **order → print for approval → release stock** flow so nothing leaves the store without a signed/approved receipt.
 
 The system has two sides that work together:
 
@@ -52,18 +52,22 @@ The system has two sides that work together:
 - Record stock leaving for reasons other than a sale: damage, returns to supplier, internal use, corrections.
 - Every exit has a reason and is tied to a staff member and timestamp.
 
-### 4.3 Sales
-- Record a sale: one or more items, quantities, and prices.
-- Automatically **decreases stock on hand**.
-- Generates a **receipt** that can be **printed or shared** (e.g. as PDF).
-- Records **who sold**, **what**, **how much**, and **when**.
+### 4.3 Orders, Approval & Sales
+- **Raise an order** (one or more items, quantities, prices) and **print its receipt for approval** before any stock is released.
+- **Release stock** on approval — this is the point the sale is finalised and **stock on hand decreases**. Stock cannot be over-released (the system blocks release if quantity isn't available).
+- The receipt can be **printed or shared** (e.g. as PDF), shows a **pending/approved** status, and has signature lines for approval.
+- Prices can be **edited/overridden per line at order time**, and the catalogue price can be **changed as prices change** (see 4.4).
+- Records **who raised the order**, **who released it**, **what**, **how much**, and **when**.
 
-### 4.4 Products
+### 4.4 Products & Prices
 - Maintain a product list (name, category, selling price, cost price, low-stock threshold).
+- **Edit prices easily as prices change** — a dedicated screen for updating selling/cost prices.
 - Flag products that have dropped **below their low-stock threshold**.
 
 ### 4.5 Detailed Record-Keeping & Reports (Admin)
 This is the heart of the system — full accountability and insight:
+- **Daily sales report:** total sales and revenue for a chosen day, with the list of orders. _(Available on the shop laptop and remotely.)_
+- **Daily stock-balance report:** current quantity on hand per product, with low-stock flags.
 - **Sales reports:** by day, week, month, and custom date range.
 - **Best/worst sellers:** what sold the most and the least, by quantity and by revenue.
 - **Staff performance:** sales per salesperson; stock entered per staff member.
@@ -146,29 +150,29 @@ Estimated **4–6 weeks** from approval, depending on feedback turnaround.
 
 ## 9. Cost
 
-**Total: ₦150,000** (fixed price for the v1 scope above).
+**Total: ₦100,000** (fixed price for the v1 scope above).
 
 | Item | Amount (₦) |
 |---|---:|
-| Design & setup (data model, UI, project scaffolding) | 25,000 |
-| Shop desktop app (sales, receipts, stock-in/out, offline) | 55,000 |
-| Cloud sync + admin dashboard & reports | 50,000 |
-| Testing, user guide, deployment & handover | 20,000 |
-| **Total** | **150,000** |
+| Design & setup (data model, UI, project scaffolding) | 15,000 |
+| Shop desktop app (orders, approval & receipts, stock-in/out, prices, offline) | 40,000 |
+| Cloud sync + admin dashboard & daily reports | 30,000 |
+| Testing, user guide, deployment & handover | 15,000 |
+| **Total** | **100,000** |
 
 - **Hosting:** ₦0/month on free tiers (no recurring cost for v1).
 - Price covers the v1 scope defined in this brief. New features requested after approval are quoted separately (see section 11).
 
 ### Suggested payment schedule
-- **50% (₦75,000)** on approval to begin.
-- **50% (₦75,000)** on delivery and handover.
+- **50% (₦50,000)** on approval to begin.
+- **50% (₦50,000)** on delivery and handover.
 
 ---
 
 ## 10. Assumptions
 
 - **One shop/location** for v1. The system will be built so multiple locations can be added later (see section 11).
-- One shared shop computer running **Windows 10/11**; the shop PC is the device salespeople use.
+- Runs on **one Windows laptop** (confirmed by the client); that laptop is where staff raise orders and enter stock.
 - Internet is **not always available at the shop** — this is expected and handled by offline mode.
 - The product catalogue and starting stock counts will be provided by the client (or entered together during setup).
 - Receipts are **printed to a normal/A-series printer or shared as PDF** — no special thermal-printer or barcode hardware in v1.
@@ -205,15 +209,20 @@ To start and to keep things moving:
 
 ---
 
-## 13. Notes & Open Questions for the Client
+## 13. Client Feedback — Resolved (1 Oct 2026)
 
-_Use this section to capture the client's feedback._
+- [x] **Business name:** Timsur Farms (shown on receipts). _Logo can be added later — see section 11._
+- [x] **Budget:** ₦100,000 (reflected in section 9).
+- [x] **Order & approval:** raise an order and print the receipt for approval before stock is released. _Built into section 4.3._
+- [x] **Reports:** daily sales report and daily stock-balance report. _Added to section 4.5._
+- [x] **Editable prices:** a screen to edit prices as they change. _Added to section 4.4._
+- [x] **Device:** one Windows laptop.
+- [x] **Staff:** Nanna Lipdo (salesperson), Mr. Timchang Gambo (admin).
 
-- [ ] Any must-have report or field we've missed?
-- [ ] Do you want the receipt to show a business name/logo? Please provide it.
-- [ ] How many salespeople will use the shop app?
-- [ ] Is cash the only payment method, or also bank transfer? (We'll add a simple label either way.)
+_Open for confirmation:_
+- [ ] Payment methods — cash and bank transfer both recorded as labels; anything else?
+- [ ] Any additional field the farm wants on the printed receipt (e.g. phone number, address)?
 
 ---
 
-_This is a draft for discussion. Nothing here is final until approved — please mark it up freely._
+_Scope confirmed with the client on 1 Oct 2026. Build is under way; remaining open items are listed in section 13._

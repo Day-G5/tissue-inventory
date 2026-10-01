@@ -1,7 +1,9 @@
-// Password hashing using WebCrypto PBKDF2-SHA256 (available in the Workers runtime).
+// Password / PIN hashing using WebCrypto PBKDF2-SHA256.
+// Runs identically in the Workers runtime, the Tauri webview, and browsers,
+// so a PIN hashed on one verifies on another.
 // Format: "pbkdf2$<iterations>$<saltB64>$<hashB64>".
-// NOTE: the technical plan targets argon2id; PBKDF2 is the WebCrypto-native
-// placeholder for v1. Revisit if we add a WASM argon2 before launch.
+// NOTE: argon2id is the eventual target (see technical plan); PBKDF2 is the
+// WebCrypto-native placeholder for v1.
 
 const ITERATIONS = 100_000;
 const KEY_LEN = 32;
@@ -22,13 +24,13 @@ function fromB64(b64: string): Uint8Array {
 async function derive(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(password),
+    new TextEncoder().encode(password) as BufferSource,
     "PBKDF2",
     false,
     ["deriveBits"],
   );
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+    { name: "PBKDF2", salt: salt as BufferSource, iterations, hash: "SHA-256" },
     key,
     KEY_LEN * 8,
   );
@@ -49,7 +51,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const expected = fromB64(parts[3]);
   const actual = await derive(password, salt, iterations);
   if (actual.length !== expected.length) return false;
-  // Constant-time compare.
   let diff = 0;
   for (let i = 0; i < actual.length; i++) diff |= actual[i] ^ expected[i];
   return diff === 0;

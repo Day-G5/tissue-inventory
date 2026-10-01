@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ROLES, MOVEMENT_TYPES, PAYMENT_METHODS } from "./constants.js";
+import { ROLES, MOVEMENT_TYPES, PAYMENT_METHODS, ORDER_STATUSES } from "./constants.js";
 
 // Entity schemas mirror packages/db/migrations/0001_init.sql.
 // They are the single source of truth for row shapes across desktop/worker/admin.
@@ -39,27 +39,31 @@ export const ProductSchema = z.object({
 });
 export type Product = z.infer<typeof ProductSchema>;
 
-export const SaleSchema = z.object({
+export const OrderSchema = z.object({
   id,
   location_id: id,
+  order_no: z.string().min(1),
+  customer_name: z.string().nullable().optional(),
   user_id: id,
+  status: z.enum(ORDER_STATUSES),
   total_kobo: kobo,
   payment_method: z.enum(PAYMENT_METHODS).nullable().optional(),
   note: z.string().nullable().optional(),
-  receipt_no: z.string().min(1),
   created_at: ts,
+  released_at: ts.nullable().optional(),
+  released_by: id.nullable().optional(),
 });
-export type Sale = z.infer<typeof SaleSchema>;
+export type Order = z.infer<typeof OrderSchema>;
 
-export const SaleItemSchema = z.object({
+export const OrderItemSchema = z.object({
   id,
-  sale_id: id,
+  order_id: id,
   product_id: id,
   qty,
   unit_price_kobo: kobo,
   line_total_kobo: kobo,
 });
-export type SaleItem = z.infer<typeof SaleItemSchema>;
+export type OrderItem = z.infer<typeof OrderItemSchema>;
 
 export const StockMovementSchema = z.object({
   id,
@@ -69,7 +73,7 @@ export const StockMovementSchema = z.object({
   qty_delta: qty,
   unit_cost_kobo: kobo.nullable().optional(),
   reason: z.string().nullable().optional(),
-  sale_id: id.nullable().optional(),
+  order_id: id.nullable().optional(),
   user_id: id,
   created_at: ts,
 });

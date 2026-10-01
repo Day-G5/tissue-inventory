@@ -5,11 +5,11 @@ import { jwt } from "hono/jwt";
 import {
   PushRequestSchema,
   LoginRequestSchema,
+  verifyPassword,
   type PushResponse,
   type PullResponse,
   type SyncEvent,
 } from "@tissue/shared";
-import { verifyPassword } from "./crypto.js";
 
 type Bindings = {
   DB: D1Database;
@@ -64,7 +64,6 @@ sync.use("*", async (c, next) => {
   await next();
 });
 
-// Push append-only events up. Idempotent: inserting a known id is a no-op.
 sync.post("/push", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = PushRequestSchema.safeParse(body);
@@ -75,9 +74,10 @@ sync.post("/push", async (c) => {
 
   for (const ev of parsed.data.events) {
     try {
-      const inserted = await insertEvent(c.env.DB, ev);
-      if (inserted && ev.entity === "stock_movement") {
-        // Keep the cloud's cached qty_on_hand in step (idempotent: only on first insert).
+      const changes = await insertEvent(c.env.DB, ev);
+      // Keep the cloud's cached qty_on_hand in step with movements (cloud qty
+      // is derived purely from movements; product upserts never touch it).
+      if (changes > 0 && ev.entity === "stock_movement") {
         await c.env.DB.prepare(
           "UPDATE products SET qty_on_hand = qty_on_hand + ? WHERE id = ?",
         )
@@ -94,7 +94,6 @@ sync.post("/push", async (c) => {
   return c.json(res);
 });
 
-// Pull admin-owned catalogue & staff changed since the watermark.
 sync.get("/pull", async (c) => {
   const since = c.req.query("since") ?? "1970-01-01T00:00:00.000Z";
 
@@ -126,13 +125,14 @@ app.route("/sync", sync);
 const reports = new Hono<{ Bindings: Bindings }>();
 reports.use("*", (c, next) => jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, next));
 
+// Daily sales summary (released orders).
 reports.get("/summary", async (c) => {
   const from = c.req.query("from") ?? "1970-01-01T00:00:00.000Z";
   const to = c.req.query("to") ?? new Date().toISOString();
 
   const sales = await c.env.DB.prepare(
     "SELECT COUNT(*) AS count, COALESCE(SUM(total_kobo), 0) AS revenue_kobo " +
-      "FROM sales WHERE created_at BETWEEN ? AND ?",
+      "FROM orders WHERE status = 'released' AND released_at BETWEEN ? AND ?",
   )
     .bind(from, to)
     .first<{ count: number; revenue_kobo: number }>();
@@ -157,12 +157,12 @@ reports.get("/top-products", async (c) => {
 
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.name,
-            SUM(si.qty) AS qty_sold,
-            SUM(si.line_total_kobo) AS revenue_kobo
-     FROM sale_items si
-     JOIN sales s   ON s.id = si.sale_id
-     JOIN products p ON p.id = si.product_id
-     WHERE s.created_at BETWEEN ? AND ?
+            SUM(oi.qty) AS qty_sold,
+            SUM(oi.line_total_kobo) AS revenue_kobo
+     FROM order_items oi
+     JOIN orders o   ON o.id = oi.order_id AND o.status = 'released'
+     JOIN products p ON p.id = oi.product_id
+     WHERE o.released_at BETWEEN ? AND ?
      GROUP BY p.id, p.name
      ORDER BY qty_sold DESC
      LIMIT ?`,
@@ -173,33 +173,69 @@ reports.get("/top-products", async (c) => {
   return c.json({ from, to, products: rows.results ?? [] });
 });
 
+// Daily stock-balance report.
+reports.get("/stock-balance", async (c) => {
+  const rows = await c.env.DB.prepare(
+    "SELECT id, name, category, qty_on_hand, low_stock_level, sell_price_kobo " +
+      "FROM products WHERE active = 1 ORDER BY name",
+  ).all();
+  return c.json({ as_of: new Date().toISOString(), products: rows.results ?? [] });
+});
+
 app.route("/reports", reports);
 
 // ---------------------------------------------------------------------------
-// Idempotent inserts for append-only events.
+// Inserts. Append-only entities use INSERT OR IGNORE (idempotent). Catalogue
+// rows (product/user) use last-write-wins on updated_at. Returns rows changed.
 // ---------------------------------------------------------------------------
-async function insertEvent(db: D1Database, ev: SyncEvent): Promise<boolean> {
+async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
   let stmt: D1PreparedStatement;
   switch (ev.entity) {
-    case "sale": {
+    case "user": {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT OR IGNORE INTO sales " +
-            "(id, location_id, user_id, total_kobo, payment_method, note, receipt_no, created_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, " +
+            "role=excluded.role, pin_hash=excluded.pin_hash, active=excluded.active, updated_at=excluded.updated_at " +
+            "WHERE excluded.updated_at > users.updated_at",
         )
-        .bind(d.id, d.location_id, d.user_id, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.receipt_no, d.created_at);
+        .bind(d.id, d.location_id, d.full_name, d.username, d.role, d.pin_hash, d.active, d.created_at, d.updated_at);
       break;
     }
-    case "sale_item": {
+    case "product": {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT OR IGNORE INTO sale_items " +
-            "(id, sale_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO products (id, location_id, name, category, sku, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
+            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, " +
+            "cost_price_kobo=excluded.cost_price_kobo, sell_price_kobo=excluded.sell_price_kobo, " +
+            "low_stock_level=excluded.low_stock_level, active=excluded.active, updated_at=excluded.updated_at " +
+            "WHERE excluded.updated_at > products.updated_at",
         )
-        .bind(d.id, d.sale_id, d.product_id, d.qty, d.unit_price_kobo, d.line_total_kobo);
+        .bind(d.id, d.location_id, d.name, d.category ?? null, d.sku ?? null, d.cost_price_kobo, d.sell_price_kobo, d.low_stock_level, d.active, d.created_at, d.updated_at);
+      break;
+    }
+    case "order": {
+      const d = ev.data;
+      stmt = db
+        .prepare(
+          "INSERT OR IGNORE INTO orders " +
+            "(id, location_id, order_no, customer_name, user_id, status, total_kobo, payment_method, note, created_at, released_at, released_by) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null);
+      break;
+    }
+    case "order_item": {
+      const d = ev.data;
+      stmt = db
+        .prepare(
+          "INSERT OR IGNORE INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(d.id, d.order_id, d.product_id, d.qty, d.unit_price_kobo, d.line_total_kobo);
       break;
     }
     case "stock_movement": {
@@ -207,25 +243,24 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<boolean> {
       stmt = db
         .prepare(
           "INSERT OR IGNORE INTO stock_movements " +
-            "(id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, sale_id, user_id, created_at) " +
+            "(id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(d.id, d.location_id, d.product_id, d.type, d.qty_delta, d.unit_cost_kobo ?? null, d.reason ?? null, d.sale_id ?? null, d.user_id, d.created_at);
+        .bind(d.id, d.location_id, d.product_id, d.type, d.qty_delta, d.unit_cost_kobo ?? null, d.reason ?? null, d.order_id ?? null, d.user_id, d.created_at);
       break;
     }
     case "audit": {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT OR IGNORE INTO audit_log " +
-            "(id, location_id, user_id, action, entity, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO audit_log (id, location_id, user_id, action, entity, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(d.id, d.location_id, d.user_id ?? null, d.action, d.entity ?? null, d.detail ?? null, d.created_at);
       break;
     }
   }
   const result = await stmt.run();
-  return (result.meta.changes ?? 0) > 0;
+  return result.meta.changes ?? 0;
 }
 
 export default app;

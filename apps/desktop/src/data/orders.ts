@@ -1,0 +1,197 @@
+import type { Database } from "./db.js";
+import type { SessionUser } from "./auth.js";
+import { enqueue } from "./outbox.js";
+import { writeAudit } from "./audit.js";
+import {
+  uuidv7,
+  DEFAULT_LOCATION_ID,
+  type Order,
+  type OrderItem,
+  type StockMovement,
+  type PaymentMethod,
+} from "@tissue/shared";
+
+export interface CartLine {
+  product_id: string;
+  name: string;
+  qty: number;
+  unit_price_kobo: number;
+}
+
+export interface RaiseOrderInput {
+  customer_name?: string | null;
+  payment_method?: PaymentMethod | null;
+  note?: string | null;
+  lines: CartLine[];
+}
+
+export interface OrderWithItems {
+  order: Order;
+  items: (OrderItem & { name: string })[];
+}
+
+/** Next order number for today, e.g. TMS-20261001-0003. */
+async function nextOrderNo(db: Database): Promise<string> {
+  const d = new Date();
+  const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  const prefix = `TMS-${ymd}-`;
+  const rows = await db.select<{ n: number }[]>(
+    "SELECT COUNT(*) AS n FROM orders WHERE order_no LIKE ?",
+    [`${prefix}%`],
+  );
+  const next = (rows[0]?.n ?? 0) + 1;
+  return `${prefix}${String(next).padStart(4, "0")}`;
+}
+
+/** Raise an order (status 'pending'). Stock is NOT moved yet — it waits for release. */
+export async function raiseOrder(
+  db: Database,
+  user: SessionUser,
+  input: RaiseOrderInput,
+): Promise<OrderWithItems> {
+  if (input.lines.length === 0) throw new Error("Add at least one item to the order.");
+
+  const now = new Date().toISOString();
+  const orderId = uuidv7();
+  const orderNo = await nextOrderNo(db);
+  const total = input.lines.reduce((sum, l) => sum + l.unit_price_kobo * l.qty, 0);
+
+  const order: Order = {
+    id: orderId,
+    location_id: DEFAULT_LOCATION_ID,
+    order_no: orderNo,
+    customer_name: input.customer_name?.trim() || null,
+    user_id: user.id,
+    status: "pending",
+    total_kobo: total,
+    payment_method: input.payment_method ?? null,
+    note: input.note?.trim() || null,
+    created_at: now,
+    released_at: null,
+    released_by: null,
+  };
+
+  await db.execute(
+    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, total_kobo, payment_method, note, created_at, released_at, released_by) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      order.id, order.location_id, order.order_no, order.customer_name, order.user_id,
+      order.status, order.total_kobo, order.payment_method, order.note, order.created_at, null, null,
+    ],
+  );
+
+  const items: (OrderItem & { name: string })[] = [];
+  for (const line of input.lines) {
+    const item: OrderItem = {
+      id: uuidv7(),
+      order_id: orderId,
+      product_id: line.product_id,
+      qty: line.qty,
+      unit_price_kobo: line.unit_price_kobo,
+      line_total_kobo: line.unit_price_kobo * line.qty,
+    };
+    await db.execute(
+      "INSERT INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
+      [item.id, item.order_id, item.product_id, item.qty, item.unit_price_kobo, item.line_total_kobo],
+    );
+    items.push({ ...item, name: line.name });
+  }
+
+  await writeAudit(db, user.id, "order.raise", "orders", order.order_no);
+  // Pending orders stay local until released, so nothing is queued for sync yet.
+  return { order, items };
+}
+
+/**
+ * Release stock for a pending order: decrement inventory, write 'sale' movements,
+ * mark the order released, and queue everything for sync.
+ */
+export async function releaseOrder(db: Database, user: SessionUser, orderId: string): Promise<Order> {
+  const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
+  const order = orders[0];
+  if (!order) throw new Error("Order not found.");
+  if (order.status !== "pending") throw new Error(`Order is already ${order.status}.`);
+
+  const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);
+
+  // Validate stock availability before releasing anything.
+  const shortfalls: string[] = [];
+  for (const item of items) {
+    const p = await db.select<{ name: string; qty_on_hand: number }[]>(
+      "SELECT name, qty_on_hand FROM products WHERE id = ?",
+      [item.product_id],
+    );
+    if (!p[0] || p[0].qty_on_hand < item.qty) {
+      shortfalls.push(`${p[0]?.name ?? item.product_id} (have ${p[0]?.qty_on_hand ?? 0}, need ${item.qty})`);
+    }
+  }
+  if (shortfalls.length > 0) {
+    throw new Error(`Not enough stock to release: ${shortfalls.join("; ")}`);
+  }
+
+  const now = new Date().toISOString();
+
+  for (const item of items) {
+    const movement: StockMovement = {
+      id: uuidv7(),
+      location_id: DEFAULT_LOCATION_ID,
+      product_id: item.product_id,
+      type: "sale",
+      qty_delta: -item.qty,
+      unit_cost_kobo: null,
+      reason: null,
+      order_id: order.id,
+      user_id: user.id,
+      created_at: now,
+    };
+    await db.execute(
+      "INSERT INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [movement.id, movement.location_id, movement.product_id, movement.type, movement.qty_delta, null, null, movement.order_id, movement.user_id, movement.created_at],
+    );
+    await db.execute("UPDATE products SET qty_on_hand = qty_on_hand + ? WHERE id = ?", [
+      movement.qty_delta,
+      item.product_id,
+    ]);
+    await enqueue(db, "order_item", item);
+    await enqueue(db, "stock_movement", movement);
+  }
+
+  const released: Order = { ...order, status: "released", released_at: now, released_by: user.id };
+  await db.execute(
+    "UPDATE orders SET status = 'released', released_at = ?, released_by = ? WHERE id = ?",
+    [now, user.id, order.id],
+  );
+  await enqueue(db, "order", released);
+  await writeAudit(db, user.id, "order.release", "orders", order.order_no);
+
+  return released;
+}
+
+export async function cancelOrder(db: Database, user: SessionUser, orderId: string): Promise<void> {
+  const orders = await db.select<Order[]>("SELECT status, order_no FROM orders WHERE id = ?", [orderId]);
+  if (!orders[0]) throw new Error("Order not found.");
+  if (orders[0].status !== "pending") throw new Error("Only pending orders can be cancelled.");
+  await db.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", [orderId]);
+  await writeAudit(db, user.id, "order.cancel", "orders", orders[0].order_no);
+}
+
+/** Orders raised today (any status), newest first. */
+export async function listTodayOrders(db: Database): Promise<Order[]> {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  return db.select<Order[]>(
+    "SELECT * FROM orders WHERE created_at >= ? ORDER BY created_at DESC",
+    [start.toISOString()],
+  );
+}
+
+export async function getOrderWithItems(db: Database, orderId: string): Promise<OrderWithItems | null> {
+  const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
+  if (!orders[0]) return null;
+  const items = await db.select<(OrderItem & { name: string })[]>(
+    "SELECT oi.*, p.name AS name FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ?",
+    [orderId],
+  );
+  return { order: orders[0], items };
+}

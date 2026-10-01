@@ -10,8 +10,18 @@ export type MovementType = (typeof MOVEMENT_TYPES)[number];
 export const PAYMENT_METHODS = ["cash", "transfer"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-/** Entities carried in the sync outbox / push payload. */
-export const SYNC_ENTITIES = ["sale", "sale_item", "stock_movement", "audit"] as const;
+export const ORDER_STATUSES = ["pending", "released", "cancelled"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Entities carried in the sync outbox / push payload (dependency order). */
+export const SYNC_ENTITIES = [
+  "user",
+  "product",
+  "order",
+  "order_item",
+  "stock_movement",
+  "audit",
+] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
 
 /** Background sync cadence and batching. */

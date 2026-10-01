@@ -1,5 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
-import { localMigrations, type Migration } from "@tissue/db";
+import { localMigrations } from "@tissue/db";
 
 const DB_URL = "sqlite:tissue.db";
 
@@ -15,6 +15,7 @@ export function openDb(): Promise<Database> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await Database.load(DB_URL);
+      await db.execute("PRAGMA foreign_keys = ON");
       await applyMigrations(db);
       return db;
     })();
@@ -53,4 +54,4 @@ function splitStatements(sql: string): string[] {
     .filter((s) => s.length > 0);
 }
 
-export type { Migration };
+export type { Database };

@@ -54,4 +54,6 @@ packages/
 
 ## Status
 
-Scaffold in place. Next: implement the Sell and Stock-in flows (milestone M2 in the technical plan).
+Desktop app (M2) implemented: staff login, order → print-for-approval → release-stock flow,
+stock-in, editable products/prices, and daily sales + stock-balance reports. Seeded with the two
+staff accounts and sample products. Next: the background sync loop (M3) and admin reports (M4).
