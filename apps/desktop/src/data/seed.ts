@@ -1,5 +1,6 @@
 import type { Database, StepFn } from "./db.js";
 import { CATALOGUE } from "./catalogue.js";
+import { getState, setState } from "./settings.js";
 import {
   hashPassword,
   uuidv7,
@@ -40,11 +41,22 @@ async function insertMany(
   }
 }
 
-/** Seed staff accounts and the Boulos/Belimpex catalogue on first run. */
+const SEED_DONE_KEY = "seed_done";
+
+/**
+ * Seed staff accounts and the Boulos/Belimpex catalogue on first run.
+ * Gated by a completion marker written LAST, so a run that was interrupted
+ * mid-seed is detected and redone cleanly (no half-seeded state, no duplicates).
+ */
 export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Promise<void> {
   onStep("Checking setup…");
-  const existing = await db.select<{ n: number }[]>("SELECT COUNT(*) AS n FROM users");
-  if ((existing[0]?.n ?? 0) > 0) return;
+  if (await getState(db, SEED_DONE_KEY)) return;
+
+  // Marker absent -> first run or an interrupted seed. Start from a clean slate.
+  onStep("Preparing data…");
+  for (const t of ["order_items", "stock_movements", "orders", "products", "users"]) {
+    await db.execute(`DELETE FROM ${t}`);
+  }
 
   const now = new Date().toISOString();
 
@@ -90,16 +102,13 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
 
   const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "created_at", "updated_at"];
   const PRODUCT_COLS = ["id", "location_id", "name", "category", "sku", "brand", "item_code", "barcode", "unit_in_bundle", "rsp_kobo", "vat_rate_bps", "cost_price_kobo", "sell_price_kobo", "low_stock_level", "qty_on_hand", "active", "created_at", "updated_at"];
-  const OUTBOX_COLS = ["id", "entity", "payload", "created_at", "attempts"];
 
   await insertMany(db, "users", USER_COLS, users.map((u) => USER_COLS.map((c) => (u as Record<string, unknown>)[c] ?? null)), 100);
-  await insertMany(db, "products", PRODUCT_COLS, products.map((p) => PRODUCT_COLS.map((c) => (p as Record<string, unknown>)[c] ?? null)), 40);
+  await insertMany(db, "products", PRODUCT_COLS, products.map((p) => PRODUCT_COLS.map((c) => (p as Record<string, unknown>)[c] ?? null)), 30);
 
-  // Queue everything for the cloud sync loop.
+  // NOTE: the seeded catalogue is NOT queued for sync — the cloud is seeded from
+  // the same source, so pushing it up would be redundant. Only changes the shop
+  // makes from here (sales, stock, price edits, new products) are queued.
   onStep("Finalising setup…");
-  const outboxRows: unknown[][] = [
-    ...users.map((u) => [u.id, "user", JSON.stringify(u), now, 0]),
-    ...products.map((p) => [p.id, "product", JSON.stringify(p), now, 0]),
-  ];
-  await insertMany(db, "sync_outbox", OUTBOX_COLS, outboxRows, 120);
+  await setState(db, SEED_DONE_KEY, now);
 }
