@@ -24,6 +24,9 @@ export const SYNC_ENTITIES = [
 ] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
 
+/** VAT rate in basis points (750 = 7.5%). Per-product, defaulting to this. */
+export const DEFAULT_VAT_BPS = 750;
+
 /** Background sync cadence and batching. */
 export const SYNC_INTERVAL_MS = 45_000;
 export const SYNC_PUSH_BATCH_SIZE = 200;

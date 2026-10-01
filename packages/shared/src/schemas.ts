@@ -29,8 +29,15 @@ export const ProductSchema = z.object({
   name: z.string().min(1),
   category: z.string().nullable().optional(),
   sku: z.string().nullable().optional(),
-  cost_price_kobo: kobo,
-  sell_price_kobo: kobo,
+  // Hygiene-distributor fields (sell by bundle, VAT-tracked):
+  brand: z.string().nullable().optional(),
+  item_code: z.string().nullable().optional(),
+  barcode: z.string().nullable().optional(),
+  unit_in_bundle: qty.nullable().optional(),
+  rsp_kobo: kobo.nullable().optional(), // recommended retail (per unit)
+  vat_rate_bps: z.number().int(), // 750 = 7.5%
+  cost_price_kobo: kobo, // Timsur's purchase cost (may be 0 until known)
+  sell_price_kobo: kobo, // BUNDLE price EX-VAT
   low_stock_level: qty,
   qty_on_hand: qty,
   active: boolInt,
@@ -46,7 +53,9 @@ export const OrderSchema = z.object({
   customer_name: z.string().nullable().optional(),
   user_id: id,
   status: z.enum(ORDER_STATUSES),
-  total_kobo: kobo,
+  subtotal_ex_vat_kobo: kobo,
+  vat_kobo: kobo,
+  total_kobo: kobo, // VAT-inclusive total
   payment_method: z.enum(PAYMENT_METHODS).nullable().optional(),
   note: z.string().nullable().optional(),
   created_at: ts,

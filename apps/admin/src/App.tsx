@@ -104,9 +104,10 @@ function Dashboard({ token, name, onLogout }: { token: string; name: string; onL
       {error && <p className="mb-4 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
       {summary && (
-        <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Stat label="Sales (day)" value={String(summary.sales_count)} />
-          <Stat label="Revenue (day)" value={formatNaira(summary.revenue_kobo, false)} />
+          <Stat label="Revenue incl. VAT" value={formatNaira(summary.revenue_kobo, false)} />
+          <Stat label="VAT (7.5%)" value={formatNaira(summary.vat_kobo, false)} />
           <Stat label="Low-stock items" value={String(summary.low_stock_count)} accent={summary.low_stock_count > 0} />
         </div>
       )}

@@ -9,7 +9,7 @@ import {
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
 import {
-  formatNaira, koboToNaira, nairaToKobo, orderTotalKobo,
+  formatNaira, koboToNaira, nairaToKobo, orderVatTotals,
   type Product, type Order, type PaymentMethod,
 } from "@tissue/shared";
 
@@ -32,7 +32,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   }
   useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
 
-  const total = useMemo(() => orderTotalKobo(cart), [cart]);
+  const totals = useMemo(() => orderVatTotals(cart), [cart]);
 
   function onPickProduct(id: string) {
     setProductId(id);
@@ -48,7 +48,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     if (!Number.isInteger(q) || q <= 0) { setError("Quantity must be a positive whole number."); return; }
     const unit = nairaToKobo(Number(price) || 0);
     if (unit <= 0) { setError("Enter a price."); return; }
-    setCart((c) => [...c, { product_id: p.id, name: p.name, qty: q, unit_price_kobo: unit }]);
+    setCart((c) => [...c, { product_id: p.id, name: p.name, qty: q, unit_price_kobo: unit, vat_rate_bps: p.vat_rate_bps }]);
     setProductId(""); setQty("1"); setPrice("");
   }
 
@@ -110,11 +110,11 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
           <select className="col-span-3 rounded border px-2 py-2" value={productId} onChange={(e) => onPickProduct(e.target.value)}>
             <option value="">Select product…</option>
             {products.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} ({p.qty_on_hand} in stock)</option>
+              <option key={p.id} value={p.id}>{p.brand ? `[${p.brand}] ` : ""}{p.name} ({p.qty_on_hand} in stock)</option>
             ))}
           </select>
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty" />
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="₦" />
+          <input className="col-span-1 rounded border px-2 py-2" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Bundles" />
+          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="₦ ex-VAT" />
           <button onClick={addLine} className="col-span-1 rounded bg-brand text-white hover:bg-brand-light">Add</button>
         </div>
 
@@ -132,8 +132,10 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
           </tbody>
         </table>
 
-        <div className="mt-2 flex justify-between border-t pt-2 text-lg font-bold">
-          <span>Total</span><span>{formatNaira(total)}</span>
+        <div className="mt-2 border-t pt-2 text-sm">
+          <div className="flex justify-between"><span>Subtotal (ex-VAT)</span><span>{formatNaira(totals.subtotalExKobo)}</span></div>
+          <div className="flex justify-between text-gray-500"><span>VAT (7.5%)</span><span>{formatNaira(totals.vatKobo)}</span></div>
+          <div className="mt-1 flex justify-between text-lg font-bold"><span>Total</span><span>{formatNaira(totals.totalKobo)}</span></div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2">

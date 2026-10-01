@@ -57,7 +57,9 @@ export function buildReceiptHtml(
   table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
   th, td { padding: 4px 2px; border-bottom: 1px solid #ddd; text-align: left; }
   th.num, td.num { text-align: right; }
-  .total { display: flex; justify-content: space-between; font-weight: bold; font-size: 15px; margin-top: 8px; }
+  .totals { margin-top: 8px; font-size: 12px; }
+  .totals > div { display: flex; justify-content: space-between; padding: 1px 0; }
+  .totals .grand { font-weight: bold; font-size: 15px; border-top: 1px solid #333; margin-top: 3px; padding-top: 4px; }
   .sign { display: flex; gap: 16px; margin-top: 28px; font-size: 11px; }
   .sign div { flex: 1; }
   .sign span { display: block; border-top: 1px solid #333; margin-bottom: 2px; height: 1px; }
@@ -76,10 +78,14 @@ export function buildReceiptHtml(
     <div><span>Served by</span><span>${esc(cashierName)}</span></div>
   </div>
   <table>
-    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr></thead>
+    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price ex-VAT</th><th class="num">Total</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
-  <div class="total"><span>TOTAL</span><span>${formatNaira(order.total_kobo)}</span></div>
+  <div class="totals">
+    <div><span>Subtotal (ex-VAT)</span><span>${formatNaira(order.subtotal_ex_vat_kobo)}</span></div>
+    <div><span>VAT (7.5%)</span><span>${formatNaira(order.vat_kobo)}</span></div>
+    <div class="grand"><span>TOTAL</span><span>${formatNaira(order.total_kobo)}</span></div>
+  </div>
   ${order.note ? `<div class="meta" style="margin-top:8px"><em>${esc(order.note)}</em></div>` : ""}
   ${signatures}
   <div class="foot">Powered by Timsur Farms Inventory</div>

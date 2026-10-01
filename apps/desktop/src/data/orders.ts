@@ -5,7 +5,7 @@ import { writeAudit } from "./audit.js";
 import {
   uuidv7,
   DEFAULT_LOCATION_ID,
-  orderTotalKobo,
+  orderVatTotals,
   lineTotalKobo,
   type Order,
   type OrderItem,
@@ -16,8 +16,9 @@ import {
 export interface CartLine {
   product_id: string;
   name: string;
-  qty: number;
-  unit_price_kobo: number;
+  qty: number; // bundles
+  unit_price_kobo: number; // ex-VAT bundle price
+  vat_rate_bps: number;
 }
 
 export interface RaiseOrderInput {
@@ -56,7 +57,7 @@ export async function raiseOrder(
   const now = new Date().toISOString();
   const orderId = uuidv7();
   const orderNo = await nextOrderNo(db);
-  const total = orderTotalKobo(input.lines);
+  const totals = orderVatTotals(input.lines);
 
   const order: Order = {
     id: orderId,
@@ -65,7 +66,9 @@ export async function raiseOrder(
     customer_name: input.customer_name?.trim() || null,
     user_id: user.id,
     status: "pending",
-    total_kobo: total,
+    subtotal_ex_vat_kobo: totals.subtotalExKobo,
+    vat_kobo: totals.vatKobo,
+    total_kobo: totals.totalKobo,
     payment_method: input.payment_method ?? null,
     note: input.note?.trim() || null,
     created_at: now,
@@ -74,11 +77,12 @@ export async function raiseOrder(
   };
 
   await db.execute(
-    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, total_kobo, payment_method, note, created_at, released_at, released_by) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
-      order.id, order.location_id, order.order_no, order.customer_name, order.user_id,
-      order.status, order.total_kobo, order.payment_method, order.note, order.created_at, null, null,
+      order.id, order.location_id, order.order_no, order.customer_name, order.user_id, order.status,
+      order.subtotal_ex_vat_kobo, order.vat_kobo, order.total_kobo,
+      order.payment_method, order.note, order.created_at, null, null,
     ],
   );
 
@@ -100,7 +104,6 @@ export async function raiseOrder(
   }
 
   await writeAudit(db, user.id, "order.raise", "orders", order.order_no);
-  // Pending orders stay local until released, so nothing is queued for sync yet.
   return { order, items };
 }
 
@@ -116,7 +119,6 @@ export async function releaseOrder(db: Database, user: SessionUser, orderId: str
 
   const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);
 
-  // Validate stock availability before releasing anything.
   const shortfalls: string[] = [];
   for (const item of items) {
     const p = await db.select<{ name: string; qty_on_hand: number }[]>(

@@ -7,6 +7,7 @@ export interface Summary {
   to: string;
   sales_count: number;
   revenue_kobo: number;
+  vat_kobo: number;
   low_stock_count: number;
 }
 

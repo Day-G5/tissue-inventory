@@ -4,6 +4,7 @@
 // NOTE: the `?raw` imports are resolved by Vite (the desktop bundler). The core
 // migration is shared with the cloud; the sync migration is local-only.
 import coreInit from "../migrations/0001_init.sql?raw";
+import coreCatalogue from "../migrations/0002_catalogue.sql?raw";
 import localSync from "../migrations/local-only/0001_sync.sql?raw";
 
 export interface Migration {
@@ -15,6 +16,7 @@ export interface Migration {
 /** Core schema — applied to BOTH the local SQLite DB and the cloud D1 DB. */
 export const coreMigrations: Migration[] = [
   { version: 1, name: "0001_init", sql: coreInit },
+  { version: 2, name: "0002_catalogue", sql: coreCatalogue },
 ];
 
 /** Migrations applied to the desktop's local SQLite DB (core + sync bookkeeping). */

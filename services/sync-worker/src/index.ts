@@ -131,11 +131,11 @@ reports.get("/summary", async (c) => {
   const to = c.req.query("to") ?? new Date().toISOString();
 
   const sales = await c.env.DB.prepare(
-    "SELECT COUNT(*) AS count, COALESCE(SUM(total_kobo), 0) AS revenue_kobo " +
+    "SELECT COUNT(*) AS count, COALESCE(SUM(total_kobo), 0) AS revenue_kobo, COALESCE(SUM(vat_kobo), 0) AS vat_kobo " +
       "FROM orders WHERE status = 'released' AND released_at BETWEEN ? AND ?",
   )
     .bind(from, to)
-    .first<{ count: number; revenue_kobo: number }>();
+    .first<{ count: number; revenue_kobo: number; vat_kobo: number }>();
 
   const lowStock = await c.env.DB.prepare(
     "SELECT COUNT(*) AS count FROM products WHERE active = 1 AND qty_on_hand <= low_stock_level",
@@ -146,6 +146,7 @@ reports.get("/summary", async (c) => {
     to,
     sales_count: sales?.count ?? 0,
     revenue_kobo: sales?.revenue_kobo ?? 0,
+    vat_kobo: sales?.vat_kobo ?? 0,
     low_stock_count: lowStock?.count ?? 0,
   });
 });
@@ -208,14 +209,16 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT INTO products (id, location_id, name, category, sku, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
+          "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, rsp_kobo, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, " +
+            "brand=excluded.brand, item_code=excluded.item_code, barcode=excluded.barcode, unit_in_bundle=excluded.unit_in_bundle, " +
+            "rsp_kobo=excluded.rsp_kobo, vat_rate_bps=excluded.vat_rate_bps, " +
             "cost_price_kobo=excluded.cost_price_kobo, sell_price_kobo=excluded.sell_price_kobo, " +
             "low_stock_level=excluded.low_stock_level, active=excluded.active, updated_at=excluded.updated_at " +
             "WHERE excluded.updated_at > products.updated_at",
         )
-        .bind(d.id, d.location_id, d.name, d.category ?? null, d.sku ?? null, d.cost_price_kobo, d.sell_price_kobo, d.low_stock_level, d.active, d.created_at, d.updated_at);
+        .bind(d.id, d.location_id, d.name, d.category ?? null, d.sku ?? null, d.brand ?? null, d.item_code ?? null, d.barcode ?? null, d.unit_in_bundle ?? null, d.rsp_kobo ?? null, d.vat_rate_bps, d.cost_price_kobo, d.sell_price_kobo, d.low_stock_level, d.active, d.created_at, d.updated_at);
       break;
     }
     case "order": {
@@ -223,10 +226,10 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       stmt = db
         .prepare(
           "INSERT OR IGNORE INTO orders " +
-            "(id, location_id, order_no, customer_name, user_id, status, total_kobo, payment_method, note, created_at, released_at, released_by) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "(id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null);
+        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null);
       break;
     }
     case "order_item": {
