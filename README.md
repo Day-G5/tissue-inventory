@@ -54,6 +54,22 @@ packages/
 
 ## Status
 
-Desktop app (M2) implemented: staff login, order → print-for-approval → release-stock flow,
-stock-in, editable products/prices, and daily sales + stock-balance reports. Seeded with the two
-staff accounts and sample products. Next: the background sync loop (M3) and admin reports (M4).
+Implemented and verified locally:
+- **Desktop app (M2):** staff login, order → print-for-approval → release-stock flow, stock-in,
+  editable products/prices, daily sales + stock-balance reports, seeded staff + sample products.
+- **Sync (M3):** background push of the outbox to the cloud + catalogue pull, with a status badge.
+- **Admin dashboard (M4):** remote login + daily sales, top products, and stock-balance reports.
+
+The native desktop shell compiles with Rust (`cargo check`), and the cloud path (push → reports)
+is verified end-to-end against a local D1 via `wrangler dev`.
+
+### Local cloud dev (no Cloudflare account needed)
+```bash
+cd services/sync-worker
+# .dev.vars holds JWT_SECRET + SYNC_DEVICE_TOKEN for local dev (gitignored)
+npx wrangler d1 migrations apply tissue_inventory --local
+npx wrangler dev            # worker on :8787 with a local D1
+pnpm --filter @tissue/admin dev   # admin on :5174
+```
+
+Next: deploy to Cloudflare (needs account authorization) and M5 — testing, user guide & handover.

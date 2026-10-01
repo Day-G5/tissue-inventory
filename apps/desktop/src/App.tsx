@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Database } from "./data/db.js";
 import { isTauri, openDb } from "./data/db.js";
 import { seedIfEmpty } from "./data/seed.js";
+import { startSync, type SyncStatus } from "./data/sync.js";
 import type { SessionUser } from "./data/auth.js";
 import { Login } from "./screens/Login.js";
 import { Sell } from "./screens/Sell.js";
@@ -23,6 +24,7 @@ export function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [tab, setTab] = useState<Tab>("sell");
+  const [sync, setSync] = useState<{ status: SyncStatus; pending: number }>({ status: "idle", pending: 0 });
 
   useEffect(() => {
     if (!isTauri()) {
@@ -40,6 +42,11 @@ export function App() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!db) return;
+    return startSync(db, (status, pending) => setSync({ status, pending }));
+  }, [db]);
+
   if (bootError === "browser-preview") return <BrowserNotice />;
   if (bootError) return <Centered><p className="text-red-600">Startup error: {bootError}</p></Centered>;
   if (!db) return <Centered><p className="text-gray-500">Starting…</p></Centered>;
@@ -50,6 +57,7 @@ export function App() {
       <header className="flex items-center justify-between bg-brand px-5 py-3 text-white">
         <h1 className="text-lg font-semibold">{BUSINESS_NAME} — Shop</h1>
         <div className="flex items-center gap-3 text-sm">
+          <SyncBadge status={sync.status} pending={sync.pending} />
           <span className="opacity-90">{user.full_name} · {user.role}</span>
           <button onClick={() => setUser(null)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
         </div>
@@ -74,6 +82,29 @@ export function App() {
         {tab === "reports" && <Reports db={db} />}
       </main>
     </div>
+  );
+}
+
+function SyncBadge({ status, pending }: { status: SyncStatus; pending: number }) {
+  const label: Record<SyncStatus, string> = {
+    idle: "Starting…",
+    syncing: "Syncing…",
+    synced: pending > 0 ? `${pending} to sync` : "Synced",
+    offline: "Offline",
+    error: pending > 0 ? `${pending} queued` : "Sync error",
+  };
+  const dot: Record<SyncStatus, string> = {
+    idle: "bg-white/50",
+    syncing: "bg-yellow-300",
+    synced: "bg-green-400",
+    offline: "bg-gray-400",
+    error: "bg-red-400",
+  };
+  return (
+    <span className="flex items-center gap-1.5 rounded bg-white/10 px-2 py-1" title={`Sync: ${status}`}>
+      <span className={"h-2 w-2 rounded-full " + dot[status]} />
+      {label[status]}
+    </span>
   );
 }
 
