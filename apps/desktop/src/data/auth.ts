@@ -9,26 +9,28 @@ export interface SessionUser {
   role: Role;
 }
 
-/** List active staff for the login picker. */
-export async function listActiveUsers(db: Database): Promise<SessionUser[]> {
-  return db.select<SessionUser[]>(
-    "SELECT id, location_id, full_name, username, role FROM users WHERE active = 1 ORDER BY full_name",
+/**
+ * Verify a username + password against the local accounts. On success returns
+ * the session, whose `role` identifies the account type (admin / salesperson).
+ * Username match is case-insensitive.
+ */
+export async function loginByUsername(
+  db: Database,
+  username: string,
+  password: string,
+): Promise<SessionUser | null> {
+  const rows = await db.select<(SessionUser & { pin_hash: string })[]>(
+    "SELECT id, location_id, full_name, username, role, pin_hash FROM users WHERE lower(username) = lower(?) AND active = 1 LIMIT 1",
+    [username.trim()],
   );
-}
-
-/** Verify a user's PIN against the local hash. Returns the session on success. */
-export async function login(db: Database, userId: string, pin: string): Promise<SessionUser | null> {
-  const rows = await db.select<{ pin_hash: string }[]>(
-    "SELECT pin_hash FROM users WHERE id = ? AND active = 1",
-    [userId],
-  );
-  if (rows.length === 0) return null;
-  const ok = await verifyPassword(pin, rows[0].pin_hash);
-  if (!ok) return null;
-
-  const users = await db.select<SessionUser[]>(
-    "SELECT id, location_id, full_name, username, role FROM users WHERE id = ?",
-    [userId],
-  );
-  return users[0] ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  if (!(await verifyPassword(password, row.pin_hash))) return null;
+  return {
+    id: row.id,
+    location_id: row.location_id,
+    full_name: row.full_name,
+    username: row.username,
+    role: row.role,
+  };
 }

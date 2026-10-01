@@ -115,6 +115,7 @@ export async function releaseOrder(db: Database, user: SessionUser, orderId: str
   const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
   const order = orders[0];
   if (!order) throw new Error("Order not found.");
+  if (user.role !== "admin") throw new Error("Only an admin can release stock.");
   if (order.status !== "pending") throw new Error(`Order is already ${order.status}.`);
 
   const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);
@@ -180,10 +181,17 @@ export async function cancelOrder(db: Database, user: SessionUser, orderId: stri
   await writeAudit(db, user.id, "order.cancel", "orders", orders[0].order_no);
 }
 
-/** Orders raised today (any status), newest first. */
-export async function listTodayOrders(db: Database): Promise<Order[]> {
+/** Orders raised today (any status), newest first. Pass userId to scope to one
+ *  salesperson (so people sharing a laptop don't see each other's orders). */
+export async function listTodayOrders(db: Database, userId?: string): Promise<Order[]> {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
+  if (userId) {
+    return db.select<Order[]>(
+      "SELECT * FROM orders WHERE created_at >= ? AND user_id = ? ORDER BY created_at DESC",
+      [start.toISOString(), userId],
+    );
+  }
   return db.select<Order[]>(
     "SELECT * FROM orders WHERE created_at >= ? ORDER BY created_at DESC",
     [start.toISOString()],

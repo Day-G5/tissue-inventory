@@ -7,16 +7,26 @@ import type { SessionUser } from "./data/auth.js";
 import { Login } from "./screens/Login.js";
 import { Sell } from "./screens/Sell.js";
 import { StockIn } from "./screens/StockIn.js";
+import { Lookup } from "./screens/Lookup.js";
+import { MyReport } from "./screens/MyReport.js";
 import { Products } from "./screens/Products.js";
 import { Reports } from "./screens/Reports.js";
+import { Staff } from "./screens/Staff.js";
 import { BUSINESS_NAME } from "./config.js";
 
-type Tab = "sell" | "stock-in" | "products" | "reports";
-const TABS: { id: Tab; label: string }[] = [
+type Tab = "sell" | "stock" | "lookup" | "myreport" | "products" | "reports" | "staff";
+const ADMIN_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
-  { id: "stock-in", label: "Stock" },
+  { id: "stock", label: "Stock" },
   { id: "products", label: "Products" },
   { id: "reports", label: "Reports" },
+  { id: "staff", label: "Staff" },
+];
+const SALES_TABS: { id: Tab; label: string }[] = [
+  { id: "sell", label: "Sell" },
+  { id: "stock", label: "Stock" },
+  { id: "lookup", label: "Lookup" },
+  { id: "myreport", label: "My Report" },
 ];
 
 export function App() {
@@ -25,6 +35,7 @@ export function App() {
   const [bootStep, setBootStep] = useState("Starting…");
   const [user, setUser] = useState<SessionUser | null>(null);
   const [tab, setTab] = useState<Tab>("sell");
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [sync, setSync] = useState<{ status: SyncStatus; pending: number }>({ status: "idle", pending: 0 });
 
   useEffect(() => {
@@ -65,6 +76,9 @@ export function App() {
   if (!db) return <Centered><div className="text-center text-gray-500"><div className="mb-2 text-brand font-semibold">{BUSINESS_NAME}</div>{bootStep}</div></Centered>;
   if (!user) return <Login db={db} onLogin={setUser} />;
 
+  const tabs = user.role === "admin" ? ADMIN_TABS : SALES_TABS;
+  const activeTab: Tab = tabs.some((t) => t.id === tab) ? tab : "sell";
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between bg-brand px-5 py-3 text-white">
@@ -72,16 +86,29 @@ export function App() {
         <div className="flex items-center gap-3 text-sm">
           <SyncBadge status={sync.status} pending={sync.pending} />
           <span className="opacity-90">{user.full_name} · {user.role}</span>
-          <button onClick={() => setUser(null)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
+          <button onClick={() => setConfirmLogout(true)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
         </div>
       </header>
 
+      {confirmLogout && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-xs rounded-xl bg-white p-6 text-center shadow-xl">
+            <p className="mb-1 font-semibold text-gray-800">Sign out?</p>
+            <p className="mb-5 text-sm text-gray-500">Any order you haven&apos;t raised yet will be cleared.</p>
+            <div className="flex justify-center gap-2">
+              <button onClick={() => setConfirmLogout(false)} className="rounded border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={() => { setConfirmLogout(false); setTab("sell"); setUser(null); }} className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light">Sign out</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <nav className="flex gap-1 border-b bg-white px-3">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={"px-4 py-3 text-sm font-medium " + (tab === t.id ? "border-b-2 border-brand text-brand" : "text-gray-500 hover:text-brand")}
+            className={"px-4 py-3 text-sm font-medium " + (activeTab === t.id ? "border-b-2 border-brand text-brand" : "text-gray-500 hover:text-brand")}
           >
             {t.label}
           </button>
@@ -89,10 +116,13 @@ export function App() {
       </nav>
 
       <main className="flex-1 overflow-auto p-6">
-        {tab === "sell" && <Sell db={db} user={user} />}
-        {tab === "stock-in" && <StockIn db={db} user={user} />}
-        {tab === "products" && <Products db={db} />}
-        {tab === "reports" && <Reports db={db} />}
+        {activeTab === "sell" && <Sell db={db} user={user} />}
+        {activeTab === "stock" && <StockIn db={db} user={user} />}
+        {activeTab === "lookup" && <Lookup db={db} />}
+        {activeTab === "myreport" && <MyReport db={db} user={user} />}
+        {activeTab === "products" && <Products db={db} />}
+        {activeTab === "reports" && <Reports db={db} />}
+        {activeTab === "staff" && <Staff db={db} user={user} />}
       </main>
     </div>
   );

@@ -26,9 +26,11 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const [receiptHtml, setReceiptHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isAdmin = user.role === "admin";
+
   async function reload() {
     setProducts(await listProducts(db));
-    setOrders(await listTodayOrders(db));
+    setOrders(await listTodayOrders(db, isAdmin ? undefined : user.id));
   }
   useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
 
@@ -161,7 +163,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
 
       {/* Today's orders */}
       <div className="rounded-xl bg-white p-5 shadow">
-        <h2 className="mb-4 text-xl font-bold text-brand">Today&apos;s orders</h2>
+        <h2 className="mb-4 text-xl font-bold text-brand">{isAdmin ? "Orders — approve & release" : "My orders today"}</h2>
         <div className="space-y-2">
           {orders.map((o) => (
             <div key={o.id} className="flex items-center justify-between rounded border px-3 py-2">
@@ -175,7 +177,9 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
                 <StatusBadge status={o.status} />
                 {o.status === "pending" && (
                   <>
-                    <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
+                    {isAdmin && (
+                      <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
+                    )}
                     <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
                   </>
                 )}
