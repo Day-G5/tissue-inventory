@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "services/*"
+  - "packages/*"
+
+# Allow postinstall build scripts only for these trusted toolchain packages.
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true

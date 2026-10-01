@@ -1,0 +1,105 @@
+-- 0001_init.sql
+-- Canonical schema for Tissue Inventory.
+-- Shared by the local SQLite DB (desktop) and the cloud D1 DB (worker).
+-- Design: transactions (sales, stock movements, audit) are APPEND-ONLY and
+-- keyed by UUID, which makes cloud sync idempotent and conflict-free.
+--
+-- Conventions:
+--   * IDs are UUIDv7 text (sortable, generated offline).
+--   * Money is stored as INTEGER kobo (1 naira = 100 kobo) to avoid float errors.
+--   * Timestamps are UTC ISO-8601 text.
+--   * location_id exists from day one; v1 uses a single fixed location.
+
+-- Staff / users. Admin-owned; synced DOWN to the shop for offline login.
+CREATE TABLE IF NOT EXISTS users (
+  id          TEXT PRIMARY KEY,
+  location_id TEXT NOT NULL,
+  full_name   TEXT NOT NULL,
+  username    TEXT NOT NULL UNIQUE,
+  role        TEXT NOT NULL CHECK (role IN ('admin', 'salesperson')),
+  pin_hash    TEXT NOT NULL,
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+-- Product catalogue. Admin-owned; flows cloud -> shop.
+CREATE TABLE IF NOT EXISTS products (
+  id              TEXT PRIMARY KEY,
+  location_id     TEXT NOT NULL,
+  name            TEXT NOT NULL,
+  category        TEXT,
+  sku             TEXT,
+  cost_price_kobo INTEGER NOT NULL DEFAULT 0,
+  sell_price_kobo INTEGER NOT NULL DEFAULT 0,
+  low_stock_level INTEGER NOT NULL DEFAULT 0,
+  qty_on_hand     INTEGER NOT NULL DEFAULT 0,
+  active          INTEGER NOT NULL DEFAULT 1,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_products_name     ON products (name);
+CREATE INDEX IF NOT EXISTS idx_products_category ON products (category);
+
+-- Sales (append-only).
+CREATE TABLE IF NOT EXISTS sales (
+  id             TEXT PRIMARY KEY,
+  location_id    TEXT NOT NULL,
+  user_id        TEXT NOT NULL,
+  total_kobo     INTEGER NOT NULL,
+  payment_method TEXT CHECK (payment_method IN ('cash', 'transfer')),
+  note           TEXT,
+  receipt_no     TEXT NOT NULL,
+  created_at     TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users (id)
+);
+CREATE INDEX IF NOT EXISTS idx_sales_created_at ON sales (created_at);
+CREATE INDEX IF NOT EXISTS idx_sales_user       ON sales (user_id);
+
+-- Sale line items (append-only). unit_price snapshotted at sale time.
+CREATE TABLE IF NOT EXISTS sale_items (
+  id              TEXT PRIMARY KEY,
+  sale_id         TEXT NOT NULL,
+  product_id      TEXT NOT NULL,
+  qty             INTEGER NOT NULL,
+  unit_price_kobo INTEGER NOT NULL,
+  line_total_kobo INTEGER NOT NULL,
+  FOREIGN KEY (sale_id)    REFERENCES sales (id),
+  FOREIGN KEY (product_id) REFERENCES products (id)
+);
+CREATE INDEX IF NOT EXISTS idx_sale_items_sale    ON sale_items (sale_id);
+CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items (product_id);
+
+-- Stock movements: APPEND-ONLY event log. The heart of inventory tracking.
+--   type 'in'   -> stock received       (qty_delta > 0)
+--   type 'out'  -> non-sale removal      (qty_delta < 0, reason required)
+--   type 'sale' -> sold via a sale       (qty_delta < 0, sale_id set)
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id             TEXT PRIMARY KEY,
+  location_id    TEXT NOT NULL,
+  product_id     TEXT NOT NULL,
+  type           TEXT NOT NULL CHECK (type IN ('in', 'out', 'sale')),
+  qty_delta      INTEGER NOT NULL,
+  unit_cost_kobo INTEGER,
+  reason         TEXT,
+  sale_id        TEXT,
+  user_id        TEXT NOT NULL,
+  created_at     TEXT NOT NULL,
+  FOREIGN KEY (product_id) REFERENCES products (id),
+  FOREIGN KEY (user_id)    REFERENCES users (id)
+);
+CREATE INDEX IF NOT EXISTS idx_movements_product    ON stock_movements (product_id);
+CREATE INDEX IF NOT EXISTS idx_movements_created_at ON stock_movements (created_at);
+CREATE INDEX IF NOT EXISTS idx_movements_type       ON stock_movements (type);
+
+-- Audit log: key actions, for accountability (append-only).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          TEXT PRIMARY KEY,
+  location_id TEXT NOT NULL,
+  user_id     TEXT,
+  action      TEXT NOT NULL,
+  entity      TEXT,
+  detail      TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_log (created_at);

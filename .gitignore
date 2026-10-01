@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Builds
+dist/
+build/
+*.tsbuildinfo
+
+# Rust / Tauri
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
+# Cloudflare / Wrangler
+.wrangler/
+.dev.vars
+
+# Local databases & backups
+*.sqlite
+*.sqlite-journal
+*.db
+*.db-journal
+/backups/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Generated client PDFs (regenerable from the Markdown source)
+/Brief-*.pdf
+/Proposal-*.pdf

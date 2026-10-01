@@ -1,0 +1,19 @@
+name = "tissue-sync-worker"
+main = "src/index.ts"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+# Cloud mirror database (same schema as the shop's local SQLite).
+[[d1_databases]]
+binding = "DB"
+database_name = "tissue_inventory"
+# Fill in after `npx wrangler d1 create tissue_inventory`:
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+# Canonical migrations live in the shared db package (cloud/core only).
+migrations_dir = "../../packages/db/migrations"
+
+[vars]
+# Non-secret config. Secrets (JWT_SECRET, SYNC_DEVICE_TOKEN) are set with:
+#   npx wrangler secret put JWT_SECRET
+#   npx wrangler secret put SYNC_DEVICE_TOKEN
+ENVIRONMENT = "development"

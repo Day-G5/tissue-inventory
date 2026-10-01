@@ -1,0 +1,21 @@
+{
+  "name": "tissue-inventory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sales & inventory management system (offline-first desktop app + Cloudflare cloud + admin dashboard)",
+  "packageManager": "pnpm@12.8.1",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:admin": "pnpm --filter @tissue/admin dev",
+    "dev:desktop": "pnpm --filter @tissue/desktop dev",
+    "dev:worker": "pnpm --filter @tissue/sync-worker dev",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}
