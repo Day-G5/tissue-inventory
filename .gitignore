@@ -38,6 +38,5 @@ Thumbs.db
 *.log
 npm-debug.log*
 
-# Generated client PDFs (regenerable from the Markdown source)
-/Brief-*.pdf
-/Proposal-*.pdf
+# Generated PDFs (regenerable from the Markdown source)
+/*.pdf

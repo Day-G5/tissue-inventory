@@ -9,7 +9,7 @@ import {
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
 import {
-  formatNaira, koboToNaira, nairaToKobo,
+  formatNaira, koboToNaira, nairaToKobo, orderTotalKobo,
   type Product, type Order, type PaymentMethod,
 } from "@tissue/shared";
 
@@ -32,7 +32,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   }
   useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
 
-  const total = useMemo(() => cart.reduce((s, l) => s + l.unit_price_kobo * l.qty, 0), [cart]);
+  const total = useMemo(() => orderTotalKobo(cart), [cart]);
 
   function onPickProduct(id: string) {
     setProductId(id);

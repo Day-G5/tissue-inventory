@@ -13,6 +13,7 @@
     "dev:worker": "pnpm --filter @tissue/sync-worker dev",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
     "lint": "pnpm -r --if-present lint"
   },
   "devDependencies": {

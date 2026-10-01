@@ -5,6 +5,8 @@ import { writeAudit } from "./audit.js";
 import {
   uuidv7,
   DEFAULT_LOCATION_ID,
+  orderTotalKobo,
+  lineTotalKobo,
   type Order,
   type OrderItem,
   type StockMovement,
@@ -54,7 +56,7 @@ export async function raiseOrder(
   const now = new Date().toISOString();
   const orderId = uuidv7();
   const orderNo = await nextOrderNo(db);
-  const total = input.lines.reduce((sum, l) => sum + l.unit_price_kobo * l.qty, 0);
+  const total = orderTotalKobo(input.lines);
 
   const order: Order = {
     id: orderId,
@@ -88,7 +90,7 @@ export async function raiseOrder(
       product_id: line.product_id,
       qty: line.qty,
       unit_price_kobo: line.unit_price_kobo,
-      line_total_kobo: line.unit_price_kobo * line.qty,
+      line_total_kobo: lineTotalKobo(line.unit_price_kobo, line.qty),
     };
     await db.execute(
       "INSERT INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",

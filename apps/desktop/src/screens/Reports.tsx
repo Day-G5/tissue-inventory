@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Database } from "../data/db.js";
 import { dailySales, stockBalance, type DailySales, type StockBalanceRow } from "../data/reports.js";
+import { exportBackup } from "../data/backup.js";
 import { formatNaira } from "@tissue/shared";
 
 function todayInput(): string {
@@ -13,6 +14,17 @@ export function Reports({ db }: { db: Database }) {
   const [sales, setSales] = useState<DailySales | null>(null);
   const [balance, setBalance] = useState<StockBalanceRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
+  async function backup() {
+    setBackupMsg(null); setError(null);
+    try {
+      const file = await exportBackup(db);
+      setBackupMsg(`Backup saved to Downloads/${file}`);
+    } catch (err) {
+      setError(`Backup failed: ${(err as Error).message}`);
+    }
+  }
 
   async function load(d: string) {
     setError(null);
@@ -29,7 +41,7 @@ export function Reports({ db }: { db: Database }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-xl font-bold text-brand">Reports</h2>
         <input
           type="date"
@@ -37,7 +49,11 @@ export function Reports({ db }: { db: Database }) {
           value={date}
           onChange={(e) => { setDate(e.target.value); load(e.target.value); }}
         />
+        <button onClick={backup} className="ml-auto rounded border border-brand px-3 py-1.5 text-sm text-brand hover:bg-brand hover:text-white">
+          Export backup
+        </button>
       </div>
+      {backupMsg && <p className="text-sm text-green-700">{backupMsg}</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       {/* Daily sales */}

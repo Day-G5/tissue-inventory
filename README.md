@@ -59,6 +59,8 @@ Implemented and verified locally:
   editable products/prices, daily sales + stock-balance reports, seeded staff + sample products.
 - **Sync (M3):** background push of the outbox to the cloud + catalogue pull, with a status badge.
 - **Admin dashboard (M4):** remote login + daily sales, top products, and stock-balance reports.
+- **Hardening (M5):** stock-out (damage/returns/corrections), one-click local JSON backup to
+  Downloads, a Vitest suite for money/totals/ID/hashing, and a user guide ([USER-GUIDE.md](USER-GUIDE.md)).
 
 The native desktop shell compiles with Rust (`cargo check`), and the cloud path (push → reports)
 is verified end-to-end against a local D1 via `wrangler dev`.

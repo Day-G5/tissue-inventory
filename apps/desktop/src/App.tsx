@@ -14,7 +14,7 @@ import { BUSINESS_NAME } from "./config.js";
 type Tab = "sell" | "stock-in" | "products" | "reports";
 const TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
-  { id: "stock-in", label: "Stock In" },
+  { id: "stock-in", label: "Stock" },
   { id: "products", label: "Products" },
   { id: "reports", label: "Reports" },
 ];
