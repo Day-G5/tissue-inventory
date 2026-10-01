@@ -22,6 +22,7 @@ const TABS: { id: Tab; label: string }[] = [
 export function App() {
   const [db, setDb] = useState<Database | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [bootStep, setBootStep] = useState("Starting…");
   const [user, setUser] = useState<SessionUser | null>(null);
   const [tab, setTab] = useState<Tab>("sell");
   const [sync, setSync] = useState<{ status: SyncStatus; pending: number }>({ status: "idle", pending: 0 });
@@ -31,15 +32,27 @@ export function App() {
       setBootError("browser-preview");
       return;
     }
+    let lastStep = "Starting…";
+    const step = (s: string) => { lastStep = s; setBootStep(s); };
+    const watchdog = setTimeout(() => {
+      setBootError(
+        `Startup is taking too long (stuck at: ${lastStep}). ` +
+          "Close the app completely and reopen it. If it keeps happening, delete the folder " +
+          "%APPDATA%\\com.tissueinventory.shop and reopen.",
+      );
+    }, 45_000);
     (async () => {
       try {
-        const database = await openDb();
-        await seedIfEmpty(database);
+        const database = await openDb(step);
+        await seedIfEmpty(database, step);
+        clearTimeout(watchdog);
         setDb(database);
       } catch (err) {
+        clearTimeout(watchdog);
         setBootError((err as Error).message);
       }
     })();
+    return () => clearTimeout(watchdog);
   }, []);
 
   useEffect(() => {
@@ -48,8 +61,8 @@ export function App() {
   }, [db]);
 
   if (bootError === "browser-preview") return <BrowserNotice />;
-  if (bootError) return <Centered><p className="text-red-600">Startup error: {bootError}</p></Centered>;
-  if (!db) return <Centered><p className="text-gray-500">Starting…</p></Centered>;
+  if (bootError) return <Centered><p className="max-w-md text-center text-red-600">{bootError}</p></Centered>;
+  if (!db) return <Centered><div className="text-center text-gray-500"><div className="mb-2 text-brand font-semibold">{BUSINESS_NAME}</div>{bootStep}</div></Centered>;
   if (!user) return <Login db={db} onLogin={setUser} />;
 
   return (
