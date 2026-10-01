@@ -40,3 +40,6 @@ npm-debug.log*
 
 # Generated PDFs (regenerable from the Markdown source)
 /*.pdf
+
+# Demo/deploy credentials (never commit)
+/DEMO-CREDENTIALS.txt

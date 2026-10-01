@@ -65,6 +65,13 @@ Implemented and verified locally:
 The native desktop shell compiles with Rust (`cargo check`), and the cloud path (push → reports)
 is verified end-to-end against a local D1 via `wrangler dev`.
 
+### Live demo (Cloudflare)
+- Admin dashboard: https://tissue-admin.pages.dev
+- Sync worker API: https://tissue-sync-worker.dextralplayer.workers.dev
+- Admin login for the demo is in `DEMO-CREDENTIALS.txt` (gitignored). Seeded with sample
+  products and a few released orders. Point the shop laptop at this worker by setting
+  `api_url` + `device_token` in its `sync_state` (or the `DEFAULT_*` values in `apps/desktop/src/config.ts`).
+
 ### Local cloud dev (no Cloudflare account needed)
 ```bash
 cd services/sync-worker

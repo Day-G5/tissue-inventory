@@ -7,8 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 [[d1_databases]]
 binding = "DB"
 database_name = "tissue_inventory"
-# Fill in after `npx wrangler d1 create tissue_inventory`:
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "7683dbf7-7b59-4b31-a516-fd418fa7613c"
 # Canonical migrations live in the shared db package (cloud/core only).
 migrations_dir = "../../packages/db/migrations"
 
