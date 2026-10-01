@@ -2,18 +2,20 @@ import type { Database } from "./db.js";
 import type { SessionUser } from "./auth.js";
 import { enqueue } from "./outbox.js";
 import { writeAudit } from "./audit.js";
-import { uuidv7, DEFAULT_LOCATION_ID, type StockMovement } from "@tissue/shared";
+import { uuidv7, DEFAULT_LOCATION_ID, type StockMovement, type Product } from "@tissue/shared";
 
 export interface ReceiveStockInput {
   product_id: string;
   qty: number;
-  unit_cost_kobo?: number | null;
+  unit_cost_kobo?: number | null; // cost per bundle; captured onto the product
 }
 
-/** Receive stock (data-entry). Writes an 'in' movement and bumps qty on hand. */
+/** Receive stock (data-entry). Writes an 'in' movement, bumps qty on hand, and
+ *  records the cost onto the product (cost is entered when taking stock). */
 export async function receiveStock(db: Database, user: SessionUser, input: ReceiveStockInput): Promise<void> {
   if (input.qty <= 0) throw new Error("Quantity must be greater than zero.");
 
+  const now = new Date().toISOString();
   const movement: StockMovement = {
     id: uuidv7(),
     location_id: DEFAULT_LOCATION_ID,
@@ -24,7 +26,7 @@ export async function receiveStock(db: Database, user: SessionUser, input: Recei
     reason: null,
     order_id: null,
     user_id: user.id,
-    created_at: new Date().toISOString(),
+    created_at: now,
   };
   await db.execute(
     "INSERT INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
@@ -35,6 +37,16 @@ export async function receiveStock(db: Database, user: SessionUser, input: Recei
     movement.qty_delta,
     input.product_id,
   ]);
+
+  // Capture the latest cost onto the product so margin reporting is accurate.
+  if (input.unit_cost_kobo != null) {
+    await db.execute("UPDATE products SET cost_price_kobo = ?, updated_at = ? WHERE id = ?", [
+      input.unit_cost_kobo, now, input.product_id,
+    ]);
+    const rows = await db.select<Product[]>("SELECT * FROM products WHERE id = ?", [input.product_id]);
+    if (rows[0]) await enqueue(db, "product", rows[0]);
+  }
+
   await enqueue(db, "stock_movement", movement);
   await writeAudit(db, user.id, "stock.in", "products", `${input.product_id} +${input.qty}`);
 }

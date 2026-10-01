@@ -243,7 +243,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "PTN",
     "name": "Vivian Serviette white 1Ply 1x36",
     "unit_in_bundle": 36,
@@ -254,7 +254,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "PTN",
     "name": "Vivian Serviette Colored 1 Ply 1x36",
     "unit_in_bundle": 36,
@@ -265,7 +265,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "PTN",
     "name": "Vivian Serviette white 2ply 40x40",
     "unit_in_bundle": 20,
@@ -276,7 +276,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "PTN",
     "name": "Vivian Serviette colored 2 ply 40x40",
     "unit_in_bundle": 20,
@@ -287,7 +287,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "STN",
     "name": "Lia Serviette 1 ply 1x36",
     "unit_in_bundle": 36,
@@ -298,7 +298,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Table Napkin",
+    "category": "Napkins",
     "code": "PTN",
     "name": "Leen Serviette premium 1ply",
     "unit_in_bundle": 36,
@@ -309,7 +309,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Towel",
+    "category": "Towels",
     "code": "PKT",
     "name": "Vicki Kitchen Towel 1x12",
     "unit_in_bundle": 12,
@@ -320,7 +320,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Towel",
+    "category": "Towels",
     "code": "PKT",
     "name": "Vicki Kitchen Towel 2x6",
     "unit_in_bundle": 6,
@@ -331,7 +331,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Towel",
+    "category": "Towels",
     "code": "PKT",
     "name": "Leen Kitchen towel 1x12",
     "unit_in_bundle": 12,
@@ -342,7 +342,7 @@
   },
   {
     "supplier": "Boulos",
-    "category": "Towel",
+    "category": "Towels",
     "code": "UKT",
     "name": "Pura Kitchen towel 1x6",
     "unit_in_bundle": 6,
@@ -397,7 +397,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00167",
     "name": "Rose plus 6x8(Pink)",
     "unit_in_bundle": 48,
@@ -408,7 +408,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGGO0210",
     "name": "Rose plus 6x8(Blue)",
     "unit_in_bundle": 48,
@@ -419,7 +419,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00157",
     "name": "Rose plus 2x24 (Twin)",
     "unit_in_bundle": 24,
@@ -430,7 +430,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGGO0218",
     "name": "Rose Plus Jumbo",
     "unit_in_bundle": 12,
@@ -441,7 +441,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00212",
     "name": "Rose plus 4 x 12",
     "unit_in_bundle": 12,
@@ -452,7 +452,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00133",
     "name": "Rose Carla Improved 6x8",
     "unit_in_bundle": 48,
@@ -463,7 +463,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00149",
     "name": "Rose Carla 4x12",
     "unit_in_bundle": 12,
@@ -474,7 +474,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00076",
     "name": "Rose Belle Single 1x6x8",
     "unit_in_bundle": 48,
@@ -485,7 +485,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGGO0247",
     "name": "Rose Belle 2x24",
     "unit_in_bundle": 24,
@@ -496,7 +496,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00148",
     "name": "Rose Belle 4x12",
     "unit_in_bundle": 12,
@@ -507,7 +507,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00154",
     "name": "Softwave Small",
     "unit_in_bundle": 48,
@@ -518,7 +518,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00208",
     "name": "Softwave 2x24",
     "unit_in_bundle": 24,
@@ -529,7 +529,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00274",
     "name": "Softwave Midi 1x12",
     "unit_in_bundle": 12,
@@ -540,7 +540,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00155",
     "name": "Softwave Jumbo",
     "unit_in_bundle": 12,
@@ -551,7 +551,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGGO0214",
     "name": "Fintex Jumbo",
     "unit_in_bundle": 12,
@@ -562,7 +562,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00005",
     "name": "Fintex Small",
     "unit_in_bundle": 48,
@@ -573,7 +573,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGGO0272",
     "name": "Rose Natura Jumbo",
     "unit_in_bundle": 12,
@@ -584,7 +584,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGG00244",
     "name": "Rose Select 1x8x6",
     "unit_in_bundle": 48,
@@ -595,7 +595,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGNO3035",
     "name": "Fintex Serviette x 40",
     "unit_in_bundle": 36,
@@ -606,7 +606,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOILET",
+    "category": "Toilet Rolls",
     "code": "FGNO3087",
     "name": "Fintex Jumbo 1x70x18",
     "unit_in_bundle": 18,
@@ -617,7 +617,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3026",
     "name": "Rose Belle Serviette",
     "unit_in_bundle": 36,
@@ -628,7 +628,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3064",
     "name": "Rose Carla Serviette 22x22 (White)",
     "unit_in_bundle": 30,
@@ -639,7 +639,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3002",
     "name": "Rose Carla Serviette 33x33 (White)",
     "unit_in_bundle": 30,
@@ -650,7 +650,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3065",
     "name": "Rose Carla Serviette 38x38 (White)",
     "unit_in_bundle": 30,
@@ -661,7 +661,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3095",
     "name": "Rose Select Serviette 3Ply 33x33",
     "unit_in_bundle": 30,
@@ -672,7 +672,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3083",
     "name": "Softwave Serviette",
     "unit_in_bundle": 36,
@@ -683,7 +683,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "NAPKINS",
+    "category": "Napkins",
     "code": "FGNO3088",
     "name": "Softwave Jumbo 1x50x18",
     "unit_in_bundle": 18,
@@ -694,7 +694,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "FACIAL",
+    "category": "Facial",
     "code": "FGFO2056",
     "name": "Rose Belle Facial 150 Sheets",
     "unit_in_bundle": 24,
@@ -705,7 +705,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "FACIAL",
+    "category": "Facial",
     "code": "FGFO2057",
     "name": "Rose Belle Cubic 80 Sheets",
     "unit_in_bundle": 24,
@@ -716,7 +716,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "FACIAL",
+    "category": "Facial",
     "code": "FGFO2060",
     "name": "Rose of Africa",
     "unit_in_bundle": 24,
@@ -727,7 +727,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "FACIAL",
+    "category": "Facial",
     "code": "FGFO2059",
     "name": "Rose Carla 100",
     "unit_in_bundle": 24,
@@ -738,7 +738,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00123",
     "name": "Rose Carla Single 1x12",
     "unit_in_bundle": 12,
@@ -749,7 +749,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00124",
     "name": "Rose Carla Double 2x6",
     "unit_in_bundle": 6,
@@ -760,7 +760,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00217",
     "name": "Rose Plus Towel Single 1X12",
     "unit_in_bundle": 12,
@@ -771,7 +771,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00150",
     "name": "Rose Belle Towel Single 1x12",
     "unit_in_bundle": 12,
@@ -782,7 +782,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00151",
     "name": "Rose Belle Towel Double 2x6",
     "unit_in_bundle": 6,
@@ -793,7 +793,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "TOWEL",
+    "category": "Towels",
     "code": "FGG00252",
     "name": "Rose Select Towel Single 1x12",
     "unit_in_bundle": 12,
@@ -804,7 +804,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01020",
     "name": "Balmy Wet Wipes",
     "unit_in_bundle": 12,
@@ -815,7 +815,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01032",
     "name": "Leen Mosquito Repellient 1x20x10x4",
     "unit_in_bundle": 4,
@@ -826,7 +826,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGSO1033",
     "name": "Leen Men 1x20 x10x4",
     "unit_in_bundle": 4,
@@ -837,7 +837,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01034",
     "name": "Leen Make up Remover 1x20x10x4",
     "unit_in_bundle": 4,
@@ -848,7 +848,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01035",
     "name": "Leen Intimate 1x20x10",
     "unit_in_bundle": 4,
@@ -859,7 +859,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01026",
     "name": "Lean Antibacterial 1X15X12",
     "unit_in_bundle": 4,
@@ -870,7 +870,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGS01028",
     "name": "Leen Baby Wipes 90's",
     "unit_in_bundle": 12,
@@ -881,7 +881,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGSO1036",
     "name": "Aloe Tender Pocket 1x15x10",
     "unit_in_bundle": 9,
@@ -892,7 +892,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGSO1024",
     "name": "Aloe Tender Baby Wipes 1x70",
     "unit_in_bundle": 24,
@@ -903,7 +903,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGSO1037",
     "name": "Leen Antiseptic wet wipes 1x15x12",
     "unit_in_bundle": 4,
@@ -914,7 +914,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "WIPES",
+    "category": "Wipes",
     "code": "FGSO1021",
     "name": "Aloe Tender Wet Wipes",
     "unit_in_bundle": 12,
@@ -925,7 +925,7 @@
   },
   {
     "supplier": "Belimpex",
-    "category": "AL. FOIL",
+    "category": "Aluminium Foil",
     "code": "FGAL003",
     "name": "Aluminium Foil 45cm x 8m",
     "unit_in_bundle": 36,

@@ -74,7 +74,7 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
         </select>
         <input className="col-span-1 rounded border px-2 py-2" inputMode="numeric" placeholder="Qty" value={qty} onChange={(e) => setQty(e.target.value)} />
         {mode === "in" ? (
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" placeholder="Cost ₦" value={cost} onChange={(e) => setCost(e.target.value)} />
+          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" placeholder="Cost ₦/bundle" value={cost} onChange={(e) => setCost(e.target.value)} />
         ) : (
           <select className="col-span-1 rounded border px-1 py-2 text-sm" value={reason} onChange={(e) => setReason(e.target.value)}>
             {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
