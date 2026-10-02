@@ -1,10 +1,15 @@
 import type { Database } from "./db.js";
 import { getSyncConfig, getState, setState } from "./settings.js";
+import { errorText } from "../lib/err.js";
 import {
   PushResponseSchema,
-  PullResponseSchema,
   SYNC_INTERVAL_MS,
   SYNC_PUSH_BATCH_SIZE,
+  OrderSchema,
+  OrderItemSchema,
+  ProductSchema,
+  StockMovementSchema,
+  UserSchema,
   type SyncEvent,
   type Product,
   type User,
@@ -21,13 +26,23 @@ interface OutboxRow {
   payload: string;
 }
 
-/** Push one batch of queued events. Returns how many were accepted. */
-export async function pushOnce(db: Database): Promise<number> {
+export interface Rejection {
+  id: string;
+  reason: string;
+}
+export interface PushResult {
+  accepted: number;
+  rejected: Rejection[];
+}
+
+/** Push one batch of queued events. Deletes the ones the hub accepted and
+ *  records why any were rejected (so a stuck queue is explainable, not silent). */
+export async function pushOnce(db: Database): Promise<PushResult> {
   const rows = await db.select<OutboxRow[]>(
     "SELECT id, entity, payload FROM sync_outbox ORDER BY created_at LIMIT ?",
     [SYNC_PUSH_BATCH_SIZE],
   );
-  if (rows.length === 0) return 0;
+  if (rows.length === 0) return { accepted: 0, rejected: [] };
 
   const { apiUrl, deviceToken } = await getSyncConfig(db);
   const events = rows.map((r) => ({
@@ -40,36 +55,87 @@ export async function pushOnce(db: Database): Promise<number> {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${deviceToken}` },
     body: JSON.stringify({ device_token: deviceToken, events }),
   });
-  if (!res.ok) throw new Error(`push failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`push failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 300)}` : ""}`);
+  }
 
   const parsed = PushResponseSchema.parse(await res.json());
   for (const id of parsed.accepted) {
     await db.execute("DELETE FROM sync_outbox WHERE id = ?", [id]);
   }
-  for (const r of parsed.rejected ?? []) {
+  const rejected = parsed.rejected ?? [];
+  for (const r of rejected) {
     await db.execute("UPDATE sync_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?", [r.reason, r.id]);
   }
-  return parsed.accepted.length;
+  return { accepted: parsed.accepted.length, rejected };
 }
 
-/** Pull admin-owned catalogue & staff changes since the last watermark. */
-export async function pullOnce(db: Database): Promise<void> {
+// A validator with the shape of a zod schema's .safeParse — lets us reuse the
+// shared entity schemas here without pulling zod into the desktop package.
+interface Parser<T> {
+  safeParse(input: unknown): { success: true; data: T } | { success: false; error: { issues: unknown } };
+}
+
+export interface PullResult {
+  skipped: number;
+}
+
+/** Pull catalogue, staff and transactions since the last watermark. Each row is
+ *  validated and applied on its own: a single malformed or FK-violating row is
+ *  logged and skipped, never blocking the rest (stock must keep converging). */
+export async function pullOnce(db: Database): Promise<PullResult> {
   const { apiUrl, deviceToken } = await getSyncConfig(db);
   const since = (await getState(db, "last_pull_at")) ?? "1970-01-01T00:00:00.000Z";
 
   const res = await fetch(`${apiUrl}/sync/pull?since=${encodeURIComponent(since)}`, {
     headers: { Authorization: `Bearer ${deviceToken}` },
   });
-  if (!res.ok) throw new Error(`pull failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`pull failed: HTTP ${res.status}${body ? ` — ${body.slice(0, 300)}` : ""}`);
+  }
 
-  const data = PullResponseSchema.parse(await res.json());
+  const raw = (await res.json()) as Record<string, unknown>;
+  const arr = (k: string): unknown[] => (Array.isArray(raw[k]) ? (raw[k] as unknown[]) : []);
+  const serverTime = typeof raw.server_time === "string" ? raw.server_time : null;
+  if (!serverTime) throw new Error("pull response missing server_time");
+
+  let skipped = 0;
   // Order matters for FKs: users/products before the rows that reference them.
-  for (const u of data.users) await upsertUser(db, u);
-  for (const p of data.products) await upsertProduct(db, p);
-  for (const o of data.orders) await upsertOrder(db, o);
-  for (const it of data.order_items) await insertOrderItem(db, it);
-  for (const m of data.stock_movements) await applyPulledMovement(db, m);
-  await setState(db, "last_pull_at", data.server_time);
+  skipped += await applyEach(arr("users"), UserSchema, (u) => upsertUser(db, u), "user");
+  skipped += await applyEach(arr("products"), ProductSchema, (p) => upsertProduct(db, p), "product");
+  skipped += await applyEach(arr("orders"), OrderSchema, (o) => upsertOrder(db, o), "order");
+  skipped += await applyEach(arr("order_items"), OrderItemSchema, (it) => insertOrderItem(db, it), "order_item");
+  skipped += await applyEach(arr("stock_movements"), StockMovementSchema, (m) => applyPulledMovement(db, m), "stock_movement");
+
+  await setState(db, "last_pull_at", serverTime);
+  return { skipped };
+}
+
+/** Validate+apply each row independently; count and log the ones that fail. */
+async function applyEach<T>(
+  rows: unknown[],
+  schema: Parser<T>,
+  apply: (row: T) => Promise<void>,
+  label: string,
+): Promise<number> {
+  let skipped = 0;
+  for (const row of rows) {
+    const parsed = schema.safeParse(row);
+    if (!parsed.success) {
+      skipped++;
+      console.error(`sync pull: skipped a ${label} row (bad shape):`, parsed.error.issues, row);
+      continue;
+    }
+    try {
+      await apply(parsed.data);
+    } catch (e) {
+      skipped++;
+      console.error(`sync pull: skipped a ${label} row (${errorText(e)}):`, row);
+    }
+  }
+  return skipped;
 }
 
 // Orders: last-write-wins on updated_at (status flows pending -> released/cancelled).
@@ -136,6 +202,31 @@ export async function pendingCount(db: Database): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+/** The last sync problem, for display in Settings. Empty string = all clear. */
+export async function lastSyncError(db: Database): Promise<string> {
+  return (await getState(db, "last_sync_error")) ?? "";
+}
+
+/** The reasons rows are currently stuck in the outbox (hub rejections). */
+export async function stuckReasons(db: Database, limit = 10): Promise<{ entity: string; reason: string; attempts: number }[]> {
+  return db.select<{ entity: string; reason: string; attempts: number }[]>(
+    "SELECT entity, COALESCE(last_error, '') AS reason, attempts FROM sync_outbox WHERE attempts > 0 ORDER BY attempts DESC LIMIT ?",
+    [limit],
+  );
+}
+
+// Group rejections so the badge/settings can show a short, useful reason.
+function summarizeRejections(rejected: Rejection[]): string {
+  const counts = new Map<string, number>();
+  for (const r of rejected) {
+    const reason = r.reason?.trim() || "unknown error";
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  const n = rejected.length;
+  return `${n} item${n > 1 ? "s" : ""} not accepted by hub: ${top?.[0] ?? "unknown error"}`;
+}
+
 // Lets UI actions ask for an immediate sync (e.g. right after raising or
 // approving an order), instead of waiting for the next interval tick.
 let kick: (() => void) | null = null;
@@ -145,12 +236,18 @@ export function requestSync(): void {
   kick?.();
 }
 
+export type StatusFn = (status: SyncStatus, pending: number, detail?: string) => void;
+
 /**
  * Start the background sync loop: sync now, then on a short interval, whenever
  * the connection returns, and on demand (requestSync). Cycles are single-flight
- * and coalesced so overlapping requests don't pile up. Returns a stop().
+ * and coalesced so overlapping requests don't pile up.
+ *
+ * Note: we do NOT skip on navigator.onLine. The shop runs offline most of the
+ * time and syncs over the LAN to the hub, where "online" (internet) is false
+ * but the hub is perfectly reachable. We just try, and surface any failure.
  */
-export function startSync(db: Database, onStatus: (s: SyncStatus, pending: number) => void): () => void {
+export function startSync(db: Database, onStatus: StatusFn): () => void {
   let stopped = false;
   let inFlight = false;
   let queued = false;
@@ -158,18 +255,27 @@ export function startSync(db: Database, onStatus: (s: SyncStatus, pending: numbe
   async function cycle() {
     if (stopped) return;
     if (inFlight) { queued = true; return; } // coalesce concurrent requests
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      onStatus("offline", await pendingCount(db).catch(() => 0));
-      return;
-    }
     inFlight = true;
     try {
       onStatus("syncing", await pendingCount(db));
-      await pushOnce(db);
-      await pullOnce(db);
-      onStatus("synced", await pendingCount(db));
-    } catch {
-      onStatus("error", await pendingCount(db).catch(() => 0));
+      const push = await pushOnce(db);
+      const pull = await pullOnce(db);
+      const pending = await pendingCount(db);
+      if (push.rejected.length > 0) {
+        const detail = summarizeRejections(push.rejected);
+        await setState(db, "last_sync_error", detail).catch(() => {});
+        onStatus("error", pending, detail);
+      } else {
+        const detail = pull.skipped > 0 ? `${pull.skipped} incoming row(s) skipped — see logs` : "";
+        await setState(db, "last_sync_error", detail).catch(() => {});
+        onStatus("synced", pending, detail || undefined);
+      }
+    } catch (e) {
+      const msg = errorText(e);
+      console.error("sync cycle failed:", msg);
+      await setState(db, "last_sync_error", msg).catch(() => {});
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      onStatus(offline ? "offline" : "error", await pendingCount(db).catch(() => 0), msg);
     } finally {
       inFlight = false;
       if (queued && !stopped) { queued = false; void cycle(); }

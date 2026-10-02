@@ -3,11 +3,14 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Database } from "../data/db.js";
 import { isTauri } from "../data/db.js";
 import { getState, setState } from "../data/settings.js";
+import { lastSyncError, pendingCount, stuckReasons, requestSync } from "../data/sync.js";
 import { DEFAULT_API_URL, DEFAULT_DEVICE_TOKEN } from "../config.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { errorText } from "../lib/err.js";
 
 const HUB_PORT = 8787;
+
+interface Stuck { entity: string; reason: string; attempts: number }
 
 export function Settings({ db }: { db: Database }) {
   const [apiUrl, setApiUrl] = useState("");
@@ -18,7 +21,16 @@ export function Settings({ db }: { db: Database }) {
   const [hubRunning, setHubRunning] = useState(false);
   const [hubUrl, setHubUrl] = useState("");
   const [hubBusy, setHubBusy] = useState(false);
+  const [pending, setPending] = useState(0);
+  const [syncErr, setSyncErr] = useState("");
+  const [stuck, setStuck] = useState<Stuck[]>([]);
   const { toasts, push, dismiss } = useToasts();
+
+  async function refreshStatus() {
+    setPending(await pendingCount(db));
+    setSyncErr(await lastSyncError(db));
+    setStuck(await stuckReasons(db));
+  }
 
   useEffect(() => {
     (async () => {
@@ -28,8 +40,11 @@ export function Settings({ db }: { db: Database }) {
         setHubRunning(await invoke<boolean>("hub_running"));
         setHubUrl(`http://${await invoke<string>("lan_ip")}:${HUB_PORT}`);
       }
+      await refreshStatus();
       setLoaded(true);
     })().catch((e) => push("error", errorText(e)));
+    const t = setInterval(() => { refreshStatus().catch(() => {}); }, 3000);
+    return () => clearInterval(t);
   }, []);
 
   async function toggleHub() {
@@ -151,6 +166,47 @@ export function Settings({ db }: { db: Database }) {
           </button>
           {testResult && <span className={"text-sm " + (testResult.startsWith("✓") ? "text-green-700" : "text-red-600")}>{testResult}</span>}
         </div>
+      </div>
+
+      {/* Sync status & diagnostics */}
+      <div className="rounded-xl bg-white p-5 shadow">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="font-semibold text-brand">Sync status</h3>
+          <button
+            onClick={() => { requestSync(); setTimeout(() => refreshStatus().catch(() => {}), 600); }}
+            className="rounded border border-brand px-3 py-1.5 text-sm text-brand hover:bg-brand hover:text-white"
+          >
+            Sync now
+          </button>
+        </div>
+
+        <p className="text-sm">
+          <span className="text-gray-500">Waiting to sync: </span>
+          <span className={pending > 0 ? "font-semibold text-amber-700" : "font-semibold text-green-700"}>
+            {pending} item{pending === 1 ? "" : "s"}
+          </span>
+        </p>
+
+        {syncErr ? (
+          <p className="mt-2 rounded bg-red-50 p-2 text-sm text-red-700">⚠ {syncErr}</p>
+        ) : (
+          pending === 0 && <p className="mt-2 text-sm text-green-700">✓ Everything is synced.</p>
+        )}
+
+        {stuck.length > 0 && (
+          <div className="mt-3">
+            <p className="mb-1 text-sm font-medium text-gray-600">Items the hub rejected:</p>
+            <ul className="space-y-1 text-xs">
+              {stuck.map((srow, idx) => (
+                <li key={idx} className="flex gap-2 rounded bg-gray-50 px-2 py-1">
+                  <span className="shrink-0 rounded bg-gray-200 px-1 font-mono">{srow.entity}</span>
+                  <span className="min-w-0 flex-1 break-words text-red-600">{srow.reason || "(no reason returned)"}</span>
+                  <span className="shrink-0 text-gray-400">×{srow.attempts}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <ToastHost toasts={toasts} dismiss={dismiss} />

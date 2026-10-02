@@ -72,7 +72,11 @@ sync.post("/push", async (c) => {
   const accepted: string[] = [];
   const rejected: { id: string; reason: string }[] = [];
 
-  for (const ev of parsed.data.events) {
+  // Apply in dependency order (users/products before the rows that reference
+  // them) so a batch is self-consistent regardless of the client's send order.
+  const events = [...parsed.data.events].sort((a, b) => entityRank(a.entity) - entityRank(b.entity));
+
+  for (const ev of events) {
     try {
       const changes = await insertEvent(c.env.DB, ev);
       // Keep the cloud's cached qty_on_hand in step with movements (cloud qty
@@ -206,6 +210,14 @@ app.route("/reports", reports);
 // Inserts. Append-only entities use INSERT OR IGNORE (idempotent). Catalogue
 // rows (product/user) use last-write-wins on updated_at. Returns rows changed.
 // ---------------------------------------------------------------------------
+// Dependency order for applying a push batch (mirrors the LAN hub).
+function entityRank(entity: SyncEvent["entity"]): number {
+  const order: Record<SyncEvent["entity"], number> = {
+    user: 0, product: 1, order: 2, order_item: 3, stock_movement: 4, audit: 5,
+  };
+  return order[entity] ?? 9;
+}
+
 async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
   let stmt: D1PreparedStatement;
   switch (ev.entity) {

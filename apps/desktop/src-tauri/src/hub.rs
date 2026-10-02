@@ -57,6 +57,39 @@ fn authorized(req: &tiny_http::Request, token: &str) -> bool {
     })
 }
 
+// Dependency order for applying a push batch: a row is applied only after the
+// rows it references. This makes a single batch self-consistent (e.g. an order
+// before its order_items and sale movements) no matter what order the client's
+// outbox happened to send them in.
+fn entity_rank(entity: &str) -> usize {
+    match entity {
+        "user" => 0,
+        "product" => 1,
+        "order" => 2,
+        "order_item" => 3,
+        "stock_movement" => 4,
+        "audit" => 5,
+        _ => 9,
+    }
+}
+
+// Apply one event inside its own SAVEPOINT so a single failure (e.g. a FK
+// violation) is isolated and rolled back without aborting the whole batch.
+fn apply_one(conn: &Connection, idx: usize, entity: &str, d: &Value) -> rusqlite::Result<()> {
+    let sp = format!("ev{idx}");
+    conn.execute_batch(&format!("SAVEPOINT {sp}"))?;
+    match apply_event(conn, entity, d) {
+        Ok(_) => {
+            conn.execute_batch(&format!("RELEASE {sp}"))?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = conn.execute_batch(&format!("ROLLBACK TO {sp}; RELEASE {sp}"));
+            Err(e)
+        }
+    }
+}
+
 // Apply one push event to the hub DB (mirrors the cloud Worker's insertEvent).
 fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<()> {
     match entity {
@@ -130,17 +163,32 @@ fn process_push(conn: &Connection, body: &str) -> String {
     };
     let mut accepted: Vec<String> = Vec::new();
     let mut rejected: Vec<Value> = Vec::new();
+
+    // Collect, then sort into dependency order (users/products before the rows
+    // that reference them). Stable sort keeps the original order within a rank.
+    let mut items: Vec<(usize, String, Value, String)> = Vec::new();
     if let Some(events) = parsed.get("events").and_then(|e| e.as_array()) {
         for ev in events {
-            let entity = ev.get("entity").and_then(|x| x.as_str()).unwrap_or("");
+            let entity = ev.get("entity").and_then(|x| x.as_str()).unwrap_or("").to_string();
             let data = ev.get("data").cloned().unwrap_or(Value::Null);
             let id = s(&data, "id");
-            match apply_event(conn, entity, &data) {
-                Ok(_) => accepted.push(id),
-                Err(e) => rejected.push(json!({ "id": id, "reason": e.to_string() })),
-            }
+            items.push((entity_rank(&entity), entity, data, id));
         }
     }
+    items.sort_by_key(|(rank, _, _, _)| *rank);
+
+    // One transaction for the whole batch: atomic, and a single short write-lock
+    // window so the hub doesn't fight the hub device's own app for the file
+    // ('database is locked'). Per-event SAVEPOINTs isolate individual failures.
+    let _ = conn.execute_batch("BEGIN IMMEDIATE");
+    for (idx, (_, entity, data, id)) in items.iter().enumerate() {
+        match apply_one(conn, idx, entity, data) {
+            Ok(_) => accepted.push(id.clone()),
+            Err(e) => rejected.push(json!({ "id": id, "reason": e.to_string() })),
+        }
+    }
+    let _ = conn.execute_batch("COMMIT");
+
     json!({ "accepted": accepted, "rejected": rejected }).to_string()
 }
 

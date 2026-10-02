@@ -38,7 +38,7 @@ export function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [tab, setTab] = useState<Tab>("sell");
   const [confirmLogout, setConfirmLogout] = useState(false);
-  const [sync, setSync] = useState<{ status: SyncStatus; pending: number }>({ status: "idle", pending: 0 });
+  const [sync, setSync] = useState<{ status: SyncStatus; pending: number; detail?: string }>({ status: "idle", pending: 0 });
 
   useEffect(() => {
     if (!isTauri()) {
@@ -70,7 +70,7 @@ export function App() {
 
   useEffect(() => {
     if (!db) return;
-    return startSync(db, (status, pending) => setSync({ status, pending }));
+    return startSync(db, (status, pending, detail) => setSync({ status, pending, detail }));
   }, [db]);
 
   if (bootError === "browser-preview") return <BrowserNotice />;
@@ -86,7 +86,7 @@ export function App() {
       <header className="flex items-center justify-between bg-brand px-5 py-3 text-white">
         <h1 className="text-lg font-semibold">{BUSINESS_NAME} — Shop</h1>
         <div className="flex items-center gap-3 text-sm">
-          <SyncBadge status={sync.status} pending={sync.pending} />
+          <SyncBadge status={sync.status} pending={sync.pending} detail={sync.detail} />
           <span className="opacity-90">{user.full_name} · {user.role}</span>
           <button onClick={() => setConfirmLogout(true)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
         </div>
@@ -131,7 +131,7 @@ export function App() {
   );
 }
 
-function SyncBadge({ status, pending }: { status: SyncStatus; pending: number }) {
+function SyncBadge({ status, pending, detail }: { status: SyncStatus; pending: number; detail?: string }) {
   const label: Record<SyncStatus, string> = {
     idle: "Starting…",
     syncing: "Syncing…",
@@ -147,7 +147,7 @@ function SyncBadge({ status, pending }: { status: SyncStatus; pending: number })
     error: "bg-red-400",
   };
   return (
-    <span className="flex items-center gap-1.5 rounded bg-white/10 px-2 py-1" title={`Sync: ${status}`}>
+    <span className="flex items-center gap-1.5 rounded bg-white/10 px-2 py-1" title={detail ? `Sync: ${status} — ${detail}` : `Sync: ${status}`}>
       <span className={"h-2 w-2 rounded-full " + dot[status]} />
       {label[status]}
     </span>
