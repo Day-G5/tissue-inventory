@@ -18,6 +18,16 @@ import {
   type Product, type Order, type PaymentMethod,
 } from "@tissue/shared";
 
+// Orders the user has cleared from the Sell list (per-device, UI-only — the sale
+// itself is untouched and still lives in the Receipts tab).
+const DISMISS_KEY = "sell_dismissed_orders";
+function loadDismissed(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(DISMISS_KEY) ?? "[]")); } catch { return new Set(); }
+}
+function saveDismissed(ids: Set<string>): void {
+  try { localStorage.setItem(DISMISS_KEY, JSON.stringify([...ids])); } catch { /* ignore */ }
+}
+
 export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -34,6 +44,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const [receiptHtml, setReceiptHtml] = useState<string | null>(null);
   const [confirmAdd, setConfirmAdd] = useState<{ line: CartLine; warnings: string[] } | null>(null);
   const [releaseWarn, setReleaseWarn] = useState<{ orderId: string; shortfalls: string[] } | null>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(loadDismissed);
   const [error, setError] = useState<string | null>(null);
 
   const { toasts, push, dismiss } = useToasts();
@@ -153,10 +164,19 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     commitLine(line);
   }
 
-  // Today's orders, excluding cancelled: pending ones are actionable; approved
-  // ones stay visible with a badge (and drop to the Receipts tab for the record).
-  const todayOrders = orders.filter((o) => o.status !== "cancelled");
+  // Today's orders, excluding cancelled and anything the user has cleared:
+  // pending ones are actionable; approved ones stay (with a badge) until removed.
+  const todayOrders = orders.filter((o) => o.status !== "cancelled" && !dismissed.has(o.id));
   const selectedProduct = products.find((p) => p.id === productId);
+
+  function hideOrder(id: string) {
+    setDismissed((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      saveDismissed(next);
+      return next;
+    });
+  }
   const priceModified =
     !!selectedProduct && price.trim() !== "" &&
     nairaToKobo(Number(price) || 0) !== selectedProduct.sell_price_kobo;
@@ -361,6 +381,15 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
                   <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
                 )}
                 <button onClick={() => reprint(o.id)} className="rounded border px-2 py-1 text-xs">Print</button>
+                {o.status === "released" && (
+                  <button
+                    onClick={() => hideOrder(o.id)}
+                    title="Clear from this list (kept in Receipts)"
+                    className="rounded border px-2 py-1 text-xs text-gray-500 hover:bg-gray-100"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             </div>
           ))}

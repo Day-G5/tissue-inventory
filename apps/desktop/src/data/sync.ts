@@ -271,8 +271,13 @@ export function startSync(db: Database, onStatus: StatusFn): () => void {
       const push = await pushOnce(db);
       const pull = await pullOnce(db);
       const pending = await pendingCount(db);
-      // New data arrived from another device — tell the open screen to refresh.
-      if (pull.changed > 0) emitDataChanged();
+      // Refresh the open screen after every cycle. We can't rely on this device's
+      // own pull reporting changes: when this device is the hub, its embedded
+      // server writes peer data straight into the shared DB file, so the app's
+      // pull sees the rows as already-present (0 changed) even though they're new
+      // to the UI. A blanket refresh keeps every device (hub included) in step.
+      void pull.changed;
+      emitDataChanged();
       if (push.rejected.length > 0) {
         const detail = summarizeRejections(push.rejected);
         await setState(db, "last_sync_error", detail).catch(() => {});
