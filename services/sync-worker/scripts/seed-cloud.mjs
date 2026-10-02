@@ -6,9 +6,11 @@
 //   node scripts/seed-cloud.mjs > seed-cloud.sql
 //   npx wrangler d1 execute tissue_inventory --remote --file seed-cloud.sql
 //
-// Admin only (per client): salespeople are added by the admin via the Staff
-// screen and sync up from there. Products carry opening stock 0 and cost 0
-// (cost is captured at Stock-In). Keep the helpers below in sync with shared.
+// Seeds the default staff (admin + Nanna) and the catalogue. Nanna is seeded
+// for FOREIGN KEY integrity only — D1 enforces FKs, so orders/stock_movements
+// she creates need her user row to exist; she still can't log into the
+// dashboard (that endpoint rejects non-admins). Further salespeople added via
+// the Staff screen sync up on their own. Keep helpers in sync with @tissue/shared.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -39,12 +41,18 @@ const now = new Date().toISOString();
 const q = (v) => (v === null || v === undefined ? "NULL" : typeof v === "number" ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
 const out = [];
 
-// --- admin user (timchang / 4821) ---
-const adminHash = await hashPassword("4821");
-out.push(
-  `INSERT OR REPLACE INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) VALUES (` +
-  [seedUserId("timchang"), LOCATION, "Mr. Timchang Gambo", "timchang", "admin", adminHash, 1, now, now].map(q).join(", ") + `);`,
-);
+// --- default staff (must match apps/desktop/src/data/seed.ts SEED_USERS) ---
+const STAFF = [
+  { full_name: "Mr. Timchang Gambo", username: "timchang", role: "admin", pin: "4821" },
+  { full_name: "Nanna Lipdo", username: "nanna", role: "salesperson", pin: "1750" },
+];
+for (const u of STAFF) {
+  const hash = await hashPassword(u.pin);
+  out.push(
+    `INSERT OR REPLACE INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) VALUES (` +
+    [seedUserId(u.username), LOCATION, u.full_name, u.username, u.role, hash, 1, now, now].map(q).join(", ") + `);`,
+  );
+}
 
 // --- products (opening stock 0, cost 0) ---
 for (const item of catalogue) {
