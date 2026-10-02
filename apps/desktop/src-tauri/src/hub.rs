@@ -1,11 +1,14 @@
 // Embedded LAN sync hub.
 //
-// When a device is designated the hub, the app runs a small HTTP server on the
-// local network so other shop devices can sync to it with no internet. This
-// first increment serves only /health (plus CORS/OPTIONS) to prove that an
-// in-app server is reachable from another PC through the Windows firewall.
-// The full sync endpoints (/sync/push, /sync/pull) land in the next increment.
+// A designated device runs this HTTP server so other shop devices can sync over
+// the local network with no internet. It serves the same protocol as the cloud
+// Worker (/health, /sync/push, /sync/pull) against the hub device's own SQLite
+// database (passed in by absolute path, so it IS the shared store). The hub
+// bumps qty_on_hand only when a movement row is newly inserted, matching the
+// clients, so stock is applied exactly once everywhere.
 
+use rusqlite::{params, Connection};
+use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -18,6 +21,18 @@ struct Hub {
 
 #[derive(Default)]
 pub struct HubState(pub Mutex<Option<Hub>>);
+
+// ---- small JSON field helpers ----
+fn s(v: &Value, k: &str) -> String { v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string() }
+fn os(v: &Value, k: &str) -> Option<String> { v.get(k).and_then(|x| x.as_str()).map(|x| x.to_string()) }
+fn i(v: &Value, k: &str) -> i64 { v.get(k).and_then(|x| x.as_i64()).unwrap_or(0) }
+fn oi(v: &Value, k: &str) -> Option<i64> {
+    match v.get(k) { Some(x) if !x.is_null() => x.as_i64(), _ => None }
+}
+
+fn now_iso() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
 
 fn cors_headers() -> Vec<tiny_http::Header> {
     vec![
@@ -36,17 +51,201 @@ fn respond(req: tiny_http::Request, code: u16, body: &str) {
     let _ = req.respond(resp);
 }
 
-fn handle(req: tiny_http::Request) {
-    // Preflight
+fn authorized(req: &tiny_http::Request, token: &str) -> bool {
+    req.headers().iter().any(|h| {
+        h.field.equiv("Authorization") && h.value.as_str().trim_start_matches("Bearer ").trim() == token
+    })
+}
+
+// Apply one push event to the hub DB (mirrors the cloud Worker's insertEvent).
+fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<()> {
+    match entity {
+        "user" => {
+            conn.execute(
+                "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
+                 ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, role=excluded.role, \
+                 pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at \
+                 WHERE excluded.updated_at > users.updated_at",
+                params![s(d,"id"), s(d,"location_id"), s(d,"full_name"), s(d,"username"), s(d,"role"), s(d,"pin_hash"), i(d,"active"), i(d,"can_approve"), s(d,"created_at"), s(d,"updated_at")],
+            )?;
+        }
+        "product" => {
+            conn.execute(
+                "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, rsp_kobo, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,?15,?16,?17) \
+                 ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, \
+                 brand=excluded.brand, item_code=excluded.item_code, barcode=excluded.barcode, unit_in_bundle=excluded.unit_in_bundle, \
+                 rsp_kobo=excluded.rsp_kobo, vat_rate_bps=excluded.vat_rate_bps, cost_price_kobo=excluded.cost_price_kobo, \
+                 sell_price_kobo=excluded.sell_price_kobo, low_stock_level=excluded.low_stock_level, active=excluded.active, updated_at=excluded.updated_at \
+                 WHERE excluded.updated_at > products.updated_at",
+                params![s(d,"id"), s(d,"location_id"), s(d,"name"), os(d,"category"), os(d,"sku"), os(d,"brand"), os(d,"item_code"), os(d,"barcode"), oi(d,"unit_in_bundle"), oi(d,"rsp_kobo"), i(d,"vat_rate_bps"), i(d,"cost_price_kobo"), i(d,"sell_price_kobo"), i(d,"low_stock_level"), i(d,"active"), s(d,"created_at"), s(d,"updated_at")],
+            )?;
+        }
+        "order" => {
+            conn.execute(
+                "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \
+                 ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, \
+                 payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, \
+                 released_by=excluded.released_by, updated_at=excluded.updated_at \
+                 WHERE excluded.updated_at > orders.updated_at",
+                params![s(d,"id"), s(d,"location_id"), s(d,"order_no"), os(d,"customer_name"), s(d,"user_id"), s(d,"status"), i(d,"subtotal_ex_vat_kobo"), i(d,"vat_kobo"), i(d,"total_kobo"), os(d,"payment_method"), os(d,"note"), s(d,"created_at"), os(d,"released_at"), os(d,"released_by"), s(d,"updated_at")],
+            )?;
+        }
+        "order_item" => {
+            conn.execute(
+                "INSERT OR IGNORE INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![s(d,"id"), s(d,"order_id"), s(d,"product_id"), i(d,"qty"), i(d,"unit_price_kobo"), i(d,"line_total_kobo")],
+            )?;
+        }
+        "stock_movement" => {
+            let changed = conn.execute(
+                "INSERT OR IGNORE INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![s(d,"id"), s(d,"location_id"), s(d,"product_id"), s(d,"type"), i(d,"qty_delta"), oi(d,"unit_cost_kobo"), os(d,"reason"), os(d,"order_id"), s(d,"user_id"), s(d,"created_at")],
+            )?;
+            if changed > 0 {
+                conn.execute(
+                    "UPDATE products SET qty_on_hand = qty_on_hand + ?1 WHERE id = ?2",
+                    params![i(d,"qty_delta"), s(d,"product_id")],
+                )?;
+            }
+        }
+        "audit" => {
+            conn.execute(
+                "INSERT OR IGNORE INTO audit_log (id, location_id, user_id, action, entity, detail, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![s(d,"id"), s(d,"location_id"), os(d,"user_id"), s(d,"action"), os(d,"entity"), os(d,"detail"), s(d,"created_at")],
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn process_push(conn: &Connection, body: &str) -> String {
+    let parsed: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(e) => return json!({ "accepted": [], "rejected": [], "error": e.to_string() }).to_string(),
+    };
+    let mut accepted: Vec<String> = Vec::new();
+    let mut rejected: Vec<Value> = Vec::new();
+    if let Some(events) = parsed.get("events").and_then(|e| e.as_array()) {
+        for ev in events {
+            let entity = ev.get("entity").and_then(|x| x.as_str()).unwrap_or("");
+            let data = ev.get("data").cloned().unwrap_or(Value::Null);
+            let id = s(&data, "id");
+            match apply_event(conn, entity, &data) {
+                Ok(_) => accepted.push(id),
+                Err(e) => rejected.push(json!({ "id": id, "reason": e.to_string() })),
+            }
+        }
+    }
+    json!({ "accepted": accepted, "rejected": rejected }).to_string()
+}
+
+fn rows_to_json(conn: &Connection, sql: &str, since: &str) -> rusqlite::Result<Vec<Value>> {
+    let mut stmt = conn.prepare(sql)?;
+    let cols: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+    let mapped = stmt.query_map(params![since], |row| {
+        let mut obj = Map::new();
+        for (idx, name) in cols.iter().enumerate() {
+            let v = match row.get_ref(idx)? {
+                rusqlite::types::ValueRef::Null => Value::Null,
+                rusqlite::types::ValueRef::Integer(n) => Value::from(n),
+                rusqlite::types::ValueRef::Real(f) => Value::from(f),
+                rusqlite::types::ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
+                rusqlite::types::ValueRef::Blob(_) => Value::Null,
+            };
+            obj.insert(name.clone(), v);
+        }
+        Ok(Value::Object(obj))
+    })?;
+    let mut out = Vec::new();
+    for r in mapped {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+fn process_pull(conn: &Connection, since: &str) -> String {
+    let products = rows_to_json(conn, "SELECT * FROM products WHERE updated_at > ?1", since).unwrap_or_default();
+    let users = rows_to_json(conn, "SELECT * FROM users WHERE updated_at > ?1", since).unwrap_or_default();
+    let orders = rows_to_json(conn, "SELECT * FROM orders WHERE updated_at > ?1", since).unwrap_or_default();
+    let order_items = rows_to_json(conn, "SELECT oi.* FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.updated_at > ?1", since).unwrap_or_default();
+    let movements = rows_to_json(conn, "SELECT * FROM stock_movements WHERE created_at > ?1", since).unwrap_or_default();
+    json!({
+        "products": products,
+        "users": users,
+        "orders": orders,
+        "order_items": order_items,
+        "stock_movements": movements,
+        "server_time": now_iso(),
+    })
+    .to_string()
+}
+
+fn handle(mut req: tiny_http::Request, conn: &Connection, token: &str) {
     if req.method() == &tiny_http::Method::Options {
         respond(req, 204, "");
         return;
     }
-    let url = req.url().split('?').next().unwrap_or("").to_string();
-    match url.as_str() {
-        "/health" => respond(req, 200, r#"{"ok":true,"service":"tissue-hub"}"#),
+    let path = req.url().split('?').next().unwrap_or("").to_string();
+    let query = req.url().splitn(2, '?').nth(1).unwrap_or("").to_string();
+
+    if path == "/health" {
+        respond(req, 200, r#"{"ok":true,"service":"tissue-hub"}"#);
+        return;
+    }
+
+    // Everything else needs the device token.
+    if !authorized(&req, token) {
+        respond(req, 401, r#"{"error":"unauthorized_device"}"#);
+        return;
+    }
+
+    match (req.method().clone(), path.as_str()) {
+        (tiny_http::Method::Post, "/sync/push") => {
+            let mut body = String::new();
+            let _ = req.as_reader().read_to_string(&mut body);
+            let out = process_push(conn, &body);
+            respond(req, 200, &out);
+        }
+        (tiny_http::Method::Get, "/sync/pull") => {
+            let since = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("since="))
+                .map(|v| urldecode(v))
+                .unwrap_or_else(|| "1970-01-01T00:00:00.000Z".to_string());
+            let out = process_pull(conn, &since);
+            respond(req, 200, &out);
+        }
         _ => respond(req, 404, r#"{"error":"not_found"}"#),
     }
+}
+
+// Minimal percent-decoding for the `since` timestamp (handles %3A etc.).
+fn urldecode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut idx = 0;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'%' if idx + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[idx + 1..idx + 3]).unwrap_or("");
+                if let Ok(b) = u8::from_str_radix(hex, 16) {
+                    out.push(b);
+                    idx += 3;
+                } else {
+                    out.push(bytes[idx]);
+                    idx += 1;
+                }
+            }
+            b'+' => { out.push(b' '); idx += 1; }
+            c => { out.push(c); idx += 1; }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 pub fn lan_ip_string() -> String {
@@ -66,11 +265,18 @@ pub fn hub_running(state: tauri::State<HubState>) -> bool {
 }
 
 #[tauri::command]
-pub fn hub_start(state: tauri::State<HubState>, port: u16) -> Result<String, String> {
+pub fn hub_start(state: tauri::State<HubState>, port: u16, db_path: String, token: String) -> Result<String, String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     if guard.is_some() {
         return Ok(format!("http://{}:{}", lan_ip_string(), port));
     }
+    // Open the SAME database file the app uses; WAL + busy_timeout let the app
+    // (sqlx) and the hub (rusqlite) share it safely.
+    let conn = Connection::open(&db_path).map_err(|e| format!("open db: {e}"))?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    let _ = conn.pragma_update(None, "journal_mode", "WAL");
+    let _ = conn.pragma_update(None, "foreign_keys", "ON");
+
     let server = tiny_http::Server::http(("0.0.0.0", port)).map_err(|e| e.to_string())?;
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
@@ -79,7 +285,7 @@ pub fn hub_start(state: tauri::State<HubState>, port: u16) -> Result<String, Str
             break;
         }
         match server.recv_timeout(Duration::from_millis(500)) {
-            Ok(Some(req)) => handle(req),
+            Ok(Some(req)) => handle(req, &conn, &token),
             Ok(None) => continue,
             Err(_) => break,
         }

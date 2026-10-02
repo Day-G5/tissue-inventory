@@ -40,10 +40,18 @@ export function Settings({ db }: { db: Database }) {
         setHubRunning(false);
         push("success", "Hub stopped on this device.");
       } else {
-        const url = await invoke<string>("hub_start", { port: HUB_PORT });
+        const rows = await db.select<{ name: string; file: string }[]>("PRAGMA database_list");
+        const dbPath = rows.find((r) => r.name === "main")?.file ?? "";
+        if (!dbPath) throw new Error("Could not resolve the local database path.");
+        const url = await invoke<string>("hub_start", { port: HUB_PORT, dbPath, token: token.trim() });
         setHubUrl(url);
         setHubRunning(true);
-        push("success", `Hub running at ${url}`);
+        // This device now serves itself: point its own sync at the local hub so
+        // its data flows through the same path and its outbox drains.
+        const localUrl = `http://localhost:${HUB_PORT}`;
+        await setState(db, "api_url", localUrl);
+        setApiUrl(localUrl);
+        push("success", `Hub running at ${url}. This device now syncs to its own hub.`);
       }
     } catch (e) {
       push("error", errorText(e));

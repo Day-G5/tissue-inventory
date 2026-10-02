@@ -1,6 +1,6 @@
 [package]
 name = "tissue-desktop"
-version = "0.1.8"
+version = "0.1.9"
 description = "Tissue Inventory — shop desktop app"
 edition = "2021"
 rust-version = "1.77"
@@ -21,6 +21,8 @@ serde_json = "1"
 # Embedded LAN sync hub (serves the sync protocol to other shop devices).
 tiny_http = "0.12"
 local-ip-address = "0.6"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [features]
 # default Tauri feature set
