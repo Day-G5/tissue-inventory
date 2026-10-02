@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   reportToHtml, rangeFromDates, todayStr, reportUsesRange,
   REPORT_GROUPS, REPORT_LABELS, type ReportId, type ReportTable,
@@ -6,13 +6,41 @@ import {
 import { login, fetchReportTable } from "./api.js";
 
 const BUSINESS = "Timsur Farms";
+const SESSION_KEY = "tissue_admin_session";
+const REFRESH_MS = 20_000;
+
+interface Session { token: string; name: string }
+
+function loadSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    return s && s.token ? s : null;
+  } catch { return null; }
+}
+function saveSession(s: Session): void {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch { /* ignore */ }
+}
+function clearSession(): void {
+  try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+}
 
 export function App() {
-  const [token, setToken] = useState<string | null>(null);
-  const [name, setName] = useState<string>("");
+  const [session, setSession] = useState<Session | null>(loadSession);
 
-  if (!token) return <Login onLogin={(t, n) => { setToken(t); setName(n); }} />;
-  return <Dashboard token={token} name={name} onLogout={() => setToken(null)} />;
+  function onLogin(token: string, name: string) {
+    const s = { token, name };
+    saveSession(s);
+    setSession(s);
+  }
+  function onLogout() {
+    clearSession();
+    setSession(null);
+  }
+
+  if (!session) return <Login onLogin={onLogin} />;
+  return <Dashboard session={session} onLogout={onLogout} />;
 }
 
 function Login({ onLogin }: { onLogin: (token: string, name: string) => void }) {
@@ -52,27 +80,44 @@ function Login({ onLogin }: { onLogin: (token: string, name: string) => void }) 
   );
 }
 
-function Dashboard({ token, name, onLogout }: { token: string; name: string; onLogout: () => void }) {
+function Dashboard({ session, onLogout }: { session: Session; onLogout: () => void }) {
+  const { token, name } = session;
   const [reportId, setReportId] = useState<ReportId>("sales_summary");
   const [from, setFrom] = useState(todayStr());
   const [to, setTo] = useState(todayStr());
   const [table, setTable] = useState<ReportTable | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const usesRange = reportUsesRange(reportId);
   const rangeLabel = from === to ? from : `${from} → ${to}`;
   const range = useMemo(() => rangeFromDates(from, to), [from, to]);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const t = await fetchReportTable(token, reportId, range.start, range.end);
+      setTable(t);
+      setUpdatedAt(new Date());
+      setError(null);
+    } catch (e) {
+      const msg = (e as Error).message;
+      // Token expired or invalid -> drop back to the sign-in screen.
+      if (/expired|401/i.test(msg)) { onLogout(); return; }
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, reportId, range, onLogout]);
+
+  // Load on change, then keep it live on a light interval (no page reload needed).
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError(null);
-    fetchReportTable(token, reportId, range.start, range.end)
-      .then((t) => { if (!cancelled) setTable(t); })
-      .catch((e) => { if (!cancelled) setError((e as Error).message); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [token, reportId, range]);
+    void load();
+    const id = setInterval(() => { if (!cancelled) void load(); }, REFRESH_MS);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [load]);
 
   function quick(kind: "today" | "week" | "month" | "all") {
     const now = new Date();
@@ -131,17 +176,26 @@ function Dashboard({ token, name, onLogout }: { token: string; name: string; onL
             <button key={k} onClick={() => quick(k)} disabled={!usesRange} className="rounded border px-2 py-2 text-xs hover:bg-gray-50 disabled:opacity-40">{lbl}</button>
           ))}
         </div>
-        <button onClick={doPrint} disabled={!table} className="ml-auto rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light disabled:opacity-50">
-          Print
-        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button onClick={() => void load()} className="rounded border border-brand px-3 py-2 text-sm text-brand hover:bg-brand hover:text-white">
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+          <button onClick={doPrint} disabled={!table} className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light disabled:opacity-50">
+            Print
+          </button>
+        </div>
       </div>
 
-      {!usesRange && <p className="-mt-2 mb-2 text-xs text-gray-400">This report is a live snapshot — the date range doesn&apos;t apply.</p>}
+      <div className="mb-2 flex items-center gap-3 text-xs text-gray-400">
+        {!usesRange && <span>This report is a live snapshot — the date range doesn&apos;t apply.</span>}
+        <span className="ml-auto">{updatedAt ? `Updated ${updatedAt.toLocaleTimeString("en-NG")} · auto-refreshes` : "—"}</span>
+      </div>
+
       {error && <p className="mb-4 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
       <div className="overflow-hidden rounded-xl bg-white shadow">
         <div className="border-b px-4 py-3 font-semibold text-brand-light">{REPORT_LABELS[reportId]}{usesRange ? ` · ${rangeLabel}` : ""}</div>
-        {loading ? <p className="px-4 py-10 text-center text-gray-400">Loading…</p> : table ? <ReportView table={table} /> : null}
+        {!table && loading ? <p className="px-4 py-10 text-center text-gray-400">Loading…</p> : table ? <ReportView table={table} /> : null}
       </div>
     </div>
   );
