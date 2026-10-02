@@ -73,6 +73,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
       role: u.role,
       pin_hash: await hashPassword(u.pin),
       active: 1,
+      can_approve: 0,
       created_at: now,
       updated_at: now,
     });
@@ -101,7 +102,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
     updated_at: now,
   }));
 
-  const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "created_at", "updated_at"];
+  const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "can_approve", "created_at", "updated_at"];
   const PRODUCT_COLS = ["id", "location_id", "name", "category", "sku", "brand", "item_code", "barcode", "unit_in_bundle", "rsp_kobo", "vat_rate_bps", "cost_price_kobo", "sell_price_kobo", "low_stock_level", "qty_on_hand", "active", "created_at", "updated_at"];
 
   await insertMany(db, "users", USER_COLS, users.map((u) => USER_COLS.map((c) => (u as Record<string, unknown>)[c] ?? null)), 100);

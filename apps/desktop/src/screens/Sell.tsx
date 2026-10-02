@@ -39,6 +39,27 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const qtyRef = useRef<HTMLInputElement>(null);
 
   const isAdmin = user.role === "admin";
+  const canApprove = isAdmin || user.can_approve === 1; // may release orders
+
+  async function raiseAndApprove() {
+    setError(null);
+    if (cart.length === 0) return;
+    if (!payment) {
+      const m = "Select a payment type before selling.";
+      setError(m); push("error", m);
+      return;
+    }
+    try {
+      const { order } = await raiseOrder(db, user, {
+        customer_name: customer, payment_method: payment || null, note, lines: cart,
+      });
+      setCart([]); setCustomer(""); setPayment(""); setNote("");
+      await reload();
+      await release(order.id); // shortfall-aware; prints the released (approved) receipt
+    } catch (err) {
+      setError(errorText(err)); push("error", errorText(err));
+    }
+  }
 
   async function reload() {
     setProducts(await listProducts(db));
@@ -294,14 +315,14 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
 
         <button
-          onClick={raise}
+          onClick={canApprove ? raiseAndApprove : raise}
           disabled={cart.length === 0 || !payment}
           className="mt-4 w-full rounded bg-brand py-3 font-semibold text-white hover:bg-brand-light disabled:opacity-50"
         >
-          Raise order & print for approval
+          {canApprove ? "Raise & approve (sell now)" : "Raise order & print for approval"}
         </button>
         {cart.length > 0 && !payment && (
-          <p className="mt-2 text-center text-xs text-amber-600">Select a payment type to raise this order.</p>
+          <p className="mt-2 text-center text-xs text-amber-600">Select a payment type to continue.</p>
         )}
       </div>
 
@@ -318,7 +339,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                {isAdmin && (
+                {canApprove && (
                   <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
                 )}
                 <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>

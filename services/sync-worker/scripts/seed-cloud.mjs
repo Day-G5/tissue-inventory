@@ -49,8 +49,8 @@ const STAFF = [
 for (const u of STAFF) {
   const hash = await hashPassword(u.pin);
   out.push(
-    `INSERT OR REPLACE INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) VALUES (` +
-    [seedUserId(u.username), LOCATION, u.full_name, u.username, u.role, hash, 1, now, now].map(q).join(", ") + `);`,
+    `INSERT OR REPLACE INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) VALUES (` +
+    [seedUserId(u.username), LOCATION, u.full_name, u.username, u.role, hash, 1, 0, now, now].map(q).join(", ") + `);`,
   );
 }
 

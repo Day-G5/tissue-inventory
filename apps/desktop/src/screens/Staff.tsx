@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
 import {
-  listStaff, addSalesperson, resetPin, updateStaff, setActive,
+  listStaff, addSalesperson, resetPin, updateStaff, setActive, setCanApprove,
   MAX_SALESPEOPLE, type StaffRow,
 } from "../data/staff.js";
 
@@ -42,6 +42,7 @@ export function Staff({ db, user }: { db: Database; user: SessionUser }) {
       <h2 className="mb-1 text-xl font-bold text-brand">Staff</h2>
       <p className="mb-4 text-sm text-gray-500">
         One admin and up to {MAX_SALESPEOPLE} salespeople. {activeSales}/{MAX_SALESPEOPLE} salesperson slots in use.
+        <br />Turn <strong>Approvals on</strong> to let a salesperson sell without waiting for admin approval (raising an order releases it directly). The change reaches their laptop on the next sync.
       </p>
 
       {canAdd && (
@@ -92,6 +93,11 @@ export function Staff({ db, user }: { db: Database; user: SessionUser }) {
                       <div className="flex flex-wrap justify-end gap-2">
                         <button onClick={() => { setEditingId(s.id); setEdit({ full_name: s.full_name, username: s.username }); }} className="text-brand underline">Edit</button>
                         <button onClick={() => { setPinId(s.id); setPin(""); }} className="text-brand underline">Reset PIN</button>
+                        {s.role === "salesperson" && (
+                          s.can_approve
+                            ? <button onClick={() => run(() => setCanApprove(db, user.id, s.id, false), "Self-approval turned off.")} className="text-amber-700 underline">Approvals: on</button>
+                            : <button onClick={() => run(() => setCanApprove(db, user.id, s.id, true), "Self-approval turned on.")} className="text-gray-500 underline">Approvals: off</button>
+                        )}
                         {s.role === "salesperson" && (
                           s.active
                             ? <button onClick={() => run(() => setActive(db, user.id, s.id, false), "Disabled.")} className="text-red-600 underline">Disable</button>

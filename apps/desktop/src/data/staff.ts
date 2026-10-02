@@ -12,11 +12,12 @@ export interface StaffRow {
   username: string;
   role: Role;
   active: 0 | 1;
+  can_approve: 0 | 1;
 }
 
 export async function listStaff(db: Database): Promise<StaffRow[]> {
   return db.select<StaffRow[]>(
-    "SELECT id, full_name, username, role, active FROM users ORDER BY role, full_name",
+    "SELECT id, full_name, username, role, active, can_approve FROM users ORDER BY role, full_name",
   );
 }
 
@@ -62,12 +63,13 @@ export async function addSalesperson(
     role: "salesperson",
     pin_hash: await hashPassword(input.pin),
     active: 1,
+    can_approve: 0,
     created_at: now,
     updated_at: now,
   };
   await db.execute(
-    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [row.id, row.location_id, row.full_name, row.username, row.role, row.pin_hash, row.active, row.created_at, row.updated_at],
+    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [row.id, row.location_id, row.full_name, row.username, row.role, row.pin_hash, row.active, row.can_approve, row.created_at, row.updated_at],
   );
   await syncUser(db, row.id);
   await writeAudit(db, actorId, "staff.add", "users", row.username);
@@ -110,4 +112,15 @@ export async function setActive(db: Database, actorId: string, userId: string, a
   await db.execute("UPDATE users SET active = ?, updated_at = ? WHERE id = ?", [active ? 1 : 0, new Date().toISOString(), userId]);
   await syncUser(db, userId);
   await writeAudit(db, actorId, active ? "staff.enable" : "staff.disable", "users", userId);
+}
+
+/** Grant/revoke a salesperson's ability to approve (release) their own orders.
+ *  Admins always can, so this only applies to salespeople. Syncs via the user. */
+export async function setCanApprove(db: Database, actorId: string, userId: string, allowed: boolean): Promise<void> {
+  const rows = await db.select<{ role: Role }[]>("SELECT role FROM users WHERE id = ?", [userId]);
+  if (!rows[0]) throw new Error("Account not found.");
+  if (rows[0].role !== "salesperson") throw new Error("Only a salesperson needs this — admins already approve.");
+  await db.execute("UPDATE users SET can_approve = ?, updated_at = ? WHERE id = ?", [allowed ? 1 : 0, new Date().toISOString(), userId]);
+  await syncUser(db, userId);
+  await writeAudit(db, actorId, allowed ? "staff.grant_approve" : "staff.revoke_approve", "users", userId);
 }

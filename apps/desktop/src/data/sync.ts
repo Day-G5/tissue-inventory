@@ -80,12 +80,12 @@ async function upsertProduct(db: Database, p: Product): Promise<void> {
 
 async function upsertUser(db: Database, u: User): Promise<void> {
   await db.execute(
-    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, role=excluded.role, " +
-      "pin_hash=excluded.pin_hash, active=excluded.active, updated_at=excluded.updated_at " +
+      "pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at " +
       "WHERE excluded.updated_at > users.updated_at",
-    [u.id, u.location_id, u.full_name, u.username, u.role, u.pin_hash, u.active, u.created_at, u.updated_at],
+    [u.id, u.location_id, u.full_name, u.username, u.role, u.pin_hash, u.active, u.can_approve, u.created_at, u.updated_at],
   );
 }
 

@@ -140,7 +140,7 @@ export async function releaseOrder(
   const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
   const order = orders[0];
   if (!order) throw new Error("Order not found.");
-  if (user.role !== "admin") throw new Error("Only an admin can release stock.");
+  if (user.role !== "admin" && !user.can_approve) throw new Error("You're not allowed to approve orders — ask the admin.");
   if (order.status !== "pending") throw new Error(`Order is already ${order.status}.`);
 
   const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);

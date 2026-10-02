@@ -18,6 +18,9 @@ export const UserSchema = z.object({
   role: z.enum(ROLES),
   pin_hash: z.string().min(1),
   active: boolInt,
+  // Salesperson may approve/release their own orders (admin-granted). Default 0
+  // tolerates rows/payloads from before this field existed.
+  can_approve: boolInt.default(0),
   created_at: ts,
   updated_at: ts,
 });

@@ -196,13 +196,13 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
             "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, " +
-            "role=excluded.role, pin_hash=excluded.pin_hash, active=excluded.active, updated_at=excluded.updated_at " +
+            "role=excluded.role, pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at " +
             "WHERE excluded.updated_at > users.updated_at",
         )
-        .bind(d.id, d.location_id, d.full_name, d.username, d.role, d.pin_hash, d.active, d.created_at, d.updated_at);
+        .bind(d.id, d.location_id, d.full_name, d.username, d.role, d.pin_hash, d.active, d.can_approve, d.created_at, d.updated_at);
       break;
     }
     case "product": {
