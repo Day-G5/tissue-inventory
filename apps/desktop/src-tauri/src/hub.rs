@@ -7,16 +7,21 @@
 // bumps qty_on_hand only when a movement row is newly inserted, matching the
 // clients, so stock is applied exactly once everywhere.
 
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use rusqlite::{params, Connection};
 use serde_json::{json, Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+// mDNS service type used to advertise/discover the shop hub on the LAN.
+const SERVICE_TYPE: &str = "_tissue-hub._tcp.local.";
 
 struct Hub {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
+    mdns: Option<ServiceDaemon>,
 }
 
 #[derive(Default)]
@@ -302,6 +307,47 @@ pub fn lan_ip_string() -> String {
         .unwrap_or_else(|_| "127.0.0.1".to_string())
 }
 
+// Advertise this hub on the LAN so clients can find it by service, not by a typed
+// IP (which survives a router/IP change). Best-effort: a failure is non-fatal.
+fn start_advertise(port: u16) -> Option<ServiceDaemon> {
+    let daemon = ServiceDaemon::new().ok()?;
+    let ip = lan_ip_string();
+    let instance = "timsur-hub";
+    let host_name = format!("{instance}.local.");
+    let props: [(&str, &str); 1] = [("port", "8787")];
+    match ServiceInfo::new(SERVICE_TYPE, instance, &host_name, ip.as_str(), port, &props[..]) {
+        Ok(info) => {
+            let _ = daemon.register(info);
+            Some(daemon)
+        }
+        Err(_) => None,
+    }
+}
+
+// Browse the LAN for an advertised hub; return "http://ip:port" or "" if none.
+#[tauri::command]
+pub fn discover_hub(timeout_ms: u64) -> Result<String, String> {
+    let daemon = ServiceDaemon::new().map_err(|e| e.to_string())?;
+    let receiver = daemon.browse(SERVICE_TYPE).map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(500));
+    let mut found = String::new();
+    while Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match receiver.recv_timeout(remaining) {
+            Ok(ServiceEvent::ServiceResolved(info)) => {
+                if let Some(ip) = info.get_addresses().iter().find(|a| !a.is_loopback()) {
+                    found = format!("http://{}:{}", ip, info.get_port());
+                    break;
+                }
+            }
+            Ok(_) => continue,
+            Err(_) => break,
+        }
+    }
+    let _ = daemon.shutdown();
+    Ok(found)
+}
+
 #[tauri::command]
 pub fn lan_ip() -> String {
     lan_ip_string()
@@ -338,7 +384,8 @@ pub fn hub_start(state: tauri::State<HubState>, port: u16, db_path: String, toke
             Err(_) => break,
         }
     });
-    *guard = Some(Hub { stop, handle: Some(handle) });
+    let mdns = start_advertise(port);
+    *guard = Some(Hub { stop, handle: Some(handle), mdns });
     Ok(format!("http://{}:{}", lan_ip_string(), port))
 }
 
@@ -346,6 +393,9 @@ pub fn hub_start(state: tauri::State<HubState>, port: u16, db_path: String, toke
 pub fn hub_stop(state: tauri::State<HubState>) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     if let Some(mut hub) = guard.take() {
+        if let Some(d) = hub.mdns.take() {
+            let _ = d.shutdown();
+        }
         hub.stop.store(true, Ordering::Relaxed);
         if let Some(h) = hub.handle.take() {
             let _ = h.join();

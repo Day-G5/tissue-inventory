@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import type { Database } from "../data/db.js";
 import { isTauri } from "../data/db.js";
 import { getState, setState } from "../data/settings.js";
 import { lastSyncError, pendingCount, stuckReasons, requestSync } from "../data/sync.js";
+import {
+  enableHub, disableHub, discoverHub, hubRunning as hubRunningCmd, lanIp, HUB_PORT,
+} from "../data/hub.js";
 import { DEFAULT_API_URL, DEFAULT_DEVICE_TOKEN } from "../config.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { errorText } from "../lib/err.js";
-
-const HUB_PORT = 8787;
 
 interface Stuck { entity: string; reason: string; attempts: number }
 
@@ -21,6 +21,7 @@ export function Settings({ db }: { db: Database }) {
   const [hubRunning, setHubRunning] = useState(false);
   const [hubUrl, setHubUrl] = useState("");
   const [hubBusy, setHubBusy] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
   const [pending, setPending] = useState(0);
   const [syncErr, setSyncErr] = useState("");
   const [stuck, setStuck] = useState<Stuck[]>([]);
@@ -37,8 +38,8 @@ export function Settings({ db }: { db: Database }) {
       setApiUrl((await getState(db, "api_url")) ?? DEFAULT_API_URL);
       setToken((await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN);
       if (isTauri()) {
-        setHubRunning(await invoke<boolean>("hub_running"));
-        setHubUrl(`http://${await invoke<string>("lan_ip")}:${HUB_PORT}`);
+        setHubRunning(await hubRunningCmd());
+        setHubUrl(`http://${await lanIp()}:${HUB_PORT}`);
       }
       await refreshStatus();
       setLoaded(true);
@@ -51,27 +52,40 @@ export function Settings({ db }: { db: Database }) {
     setHubBusy(true);
     try {
       if (hubRunning) {
-        await invoke("hub_stop");
+        await disableHub(db);
         setHubRunning(false);
         push("success", "Hub stopped on this device.");
       } else {
-        const rows = await db.select<{ name: string; file: string }[]>("PRAGMA database_list");
-        const dbPath = rows.find((r) => r.name === "main")?.file ?? "";
-        if (!dbPath) throw new Error("Could not resolve the local database path.");
-        const url = await invoke<string>("hub_start", { port: HUB_PORT, dbPath, token: token.trim() });
+        // Persist the device token first so the hub and clients share it.
+        await setState(db, "device_token", token.trim());
+        const url = await enableHub(db);
         setHubUrl(url);
         setHubRunning(true);
-        // This device now serves itself: point its own sync at the local hub so
-        // its data flows through the same path and its outbox drains.
-        const localUrl = `http://localhost:${HUB_PORT}`;
-        await setState(db, "api_url", localUrl);
-        setApiUrl(localUrl);
-        push("success", `Hub running at ${url}. This device now syncs to its own hub.`);
+        setApiUrl(`http://localhost:${HUB_PORT}`);
+        push("success", `Hub running at ${url}. It will restart automatically on launch.`);
       }
     } catch (e) {
       push("error", errorText(e));
     } finally {
       setHubBusy(false);
+    }
+  }
+
+  async function findHub() {
+    setDiscovering(true); setTestResult(null);
+    try {
+      const url = await discoverHub(5000);
+      if (url) {
+        setApiUrl(url);
+        await setState(db, "api_url", url);
+        push("success", `Found hub at ${url} — saved.`);
+      } else {
+        push("error", "No hub found on this network. Make sure the hub device is on and its app is open.");
+      }
+    } catch (e) {
+      push("error", errorText(e));
+    } finally {
+      setDiscovering(false);
     }
   }
 
@@ -135,7 +149,19 @@ export function Settings({ db }: { db: Database }) {
       </p>
 
       <div className="rounded-xl bg-white p-5 shadow">
-        <label className="mb-1 block text-sm font-medium">Hub address (API URL)</label>
+        <div className="mb-1 flex items-center justify-between">
+          <label className="block text-sm font-medium">Hub address (API URL)</label>
+          {isTauri() && (
+            <button
+              onClick={findHub}
+              disabled={discovering || hubRunning}
+              className="rounded border border-brand px-2 py-1 text-xs text-brand hover:bg-brand hover:text-white disabled:opacity-50"
+              title={hubRunning ? "This device is the hub" : "Search the network for the hub"}
+            >
+              {discovering ? "Searching…" : "Find hub on network"}
+            </button>
+          )}
+        </div>
         <input
           className="mb-4 w-full rounded border px-3 py-2"
           value={apiUrl}

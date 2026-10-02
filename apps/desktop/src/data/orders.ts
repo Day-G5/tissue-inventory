@@ -225,6 +225,31 @@ export async function listTodayOrders(db: Database, userId?: string): Promise<Or
   );
 }
 
+export interface ReceiptRow extends Order {
+  raised_by_name: string | null;
+}
+
+/** Receipts archive: released + pending orders, newest first. Admin (no userId)
+ *  sees every device's; a salesperson passes their own id to see only theirs.
+ *  Cancelled orders are excluded — they never became receipts. */
+export async function listReceipts(
+  db: Database,
+  opts: { userId?: string; limit?: number } = {},
+): Promise<ReceiptRow[]> {
+  const limit = opts.limit ?? 300;
+  const where = opts.userId ? "AND o.user_id = ?" : "";
+  const params = opts.userId ? [opts.userId, limit] : [limit];
+  return db.select<ReceiptRow[]>(
+    `SELECT o.*, u.full_name AS raised_by_name
+     FROM orders o
+     LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.status IN ('pending', 'released') ${where}
+     ORDER BY o.created_at DESC
+     LIMIT ?`,
+    params,
+  );
+}
+
 export async function getOrderWithItems(db: Database, orderId: string): Promise<OrderWithItems | null> {
   const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
   if (!orders[0]) return null;

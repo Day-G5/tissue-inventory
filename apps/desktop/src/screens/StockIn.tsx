@@ -8,6 +8,7 @@ import {
 } from "../data/stock.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { requestSync } from "../data/sync.js";
+import { onDataChanged } from "../data/events.js";
 import { formatNaira, koboToNaira, nairaToKobo, type Product } from "@tissue/shared";
 
 const REASONS = ["Damage", "Return to supplier", "Internal use", "Correction", "Other"];
@@ -30,7 +31,10 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
     setProducts(await listProducts(db));
     setActivity(await recentStockActivity(db, isAdmin ? undefined : user.id));
   }
-  useEffect(() => { reload().catch((e) => setError(errorText(e))); }, []);
+  useEffect(() => {
+    reload().catch((e) => setError(errorText(e)));
+    return onDataChanged(() => { reload().catch(() => {}); }); // refresh when a sync pulls new stock
+  }, []);
 
   const selected = useMemo(
     () => products.find((p) => p.id === selectedId) ?? null,

@@ -3,22 +3,25 @@ import type { Database } from "./data/db.js";
 import { isTauri, openDb } from "./data/db.js";
 import { seedIfEmpty } from "./data/seed.js";
 import { startSync, type SyncStatus } from "./data/sync.js";
+import { startHubIfConfigured } from "./data/hub.js";
 import type { SessionUser } from "./data/auth.js";
 import { Login } from "./screens/Login.js";
 import { Sell } from "./screens/Sell.js";
 import { StockIn } from "./screens/StockIn.js";
 import { Lookup } from "./screens/Lookup.js";
 import { MyReport } from "./screens/MyReport.js";
+import { Receipts } from "./screens/Receipts.js";
 import { Products } from "./screens/Products.js";
 import { Reports } from "./screens/Reports.js";
 import { Staff } from "./screens/Staff.js";
 import { Settings } from "./screens/Settings.js";
 import { BUSINESS_NAME } from "./config.js";
 
-type Tab = "sell" | "stock" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
+type Tab = "sell" | "stock" | "receipts" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
 const ADMIN_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
   { id: "stock", label: "Stock" },
+  { id: "receipts", label: "Receipts" },
   { id: "products", label: "Products" },
   { id: "reports", label: "Reports" },
   { id: "staff", label: "Staff" },
@@ -27,6 +30,7 @@ const ADMIN_TABS: { id: Tab; label: string }[] = [
 const SALES_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
   { id: "stock", label: "Stock" },
+  { id: "receipts", label: "Receipts" },
   { id: "lookup", label: "Lookup" },
   { id: "myreport", label: "My Report" },
 ];
@@ -58,6 +62,8 @@ export function App() {
       try {
         const database = await openDb(step);
         await seedIfEmpty(database, step);
+        // If this device was the hub last run, resume hosting automatically.
+        await startHubIfConfigured(database);
         clearTimeout(watchdog);
         setDb(database);
       } catch (err) {
@@ -120,6 +126,7 @@ export function App() {
       <main className="flex-1 overflow-auto p-6">
         {activeTab === "sell" && <Sell db={db} user={user} />}
         {activeTab === "stock" && <StockIn db={db} user={user} />}
+        {activeTab === "receipts" && <Receipts db={db} user={user} />}
         {activeTab === "lookup" && <Lookup db={db} />}
         {activeTab === "myreport" && <MyReport db={db} user={user} />}
         {activeTab === "products" && <Products db={db} />}

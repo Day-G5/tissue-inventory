@@ -8,7 +8,9 @@ import {
 } from "../data/orders.js";
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
+import { OrderStatusBadge } from "../components/OrderStatusBadge.js";
 import { requestSync } from "../data/sync.js";
+import { onDataChanged } from "../data/events.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { errorText } from "../lib/err.js";
 import {
@@ -66,7 +68,10 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     setProducts(await listProducts(db));
     setOrders(await listTodayOrders(db, isAdmin ? undefined : user.id));
   }
-  useEffect(() => { reload().catch((e) => setError(errorText(e))); }, []);
+  useEffect(() => {
+    reload().catch((e) => setError(errorText(e)));
+    return onDataChanged(() => { reload().catch(() => {}); }); // refresh when a sync pulls new orders/stock
+  }, []);
 
   const totals = useMemo(() => orderVatTotals(cart), [cart]);
 
@@ -148,7 +153,9 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     commitLine(line);
   }
 
-  const pendingOrders = orders.filter((o) => o.status === "pending");
+  // Today's orders, excluding cancelled: pending ones are actionable; approved
+  // ones stay visible with a badge (and drop to the Receipts tab for the record).
+  const todayOrders = orders.filter((o) => o.status !== "cancelled");
   const selectedProduct = products.find((p) => p.id === productId);
   const priceModified =
     !!selectedProduct && price.trim() !== "" &&
@@ -330,28 +337,34 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
         )}
       </div>
 
-      {/* Orders waiting for approval / release */}
+      {/* Today's orders — pending ones are actionable, approved ones stay badged */}
       <div className="rounded-xl bg-white p-5 shadow">
-        <h2 className="mb-4 text-xl font-bold text-brand">{isAdmin ? "Orders — approve & release" : "My pending orders"}</h2>
-        <div className="space-y-2">
-          {pendingOrders.map((o) => (
+        <h2 className="mb-1 text-xl font-bold text-brand">{isAdmin ? "Today's orders" : "My orders today"}</h2>
+        <p className="mb-4 text-xs text-gray-400">Older receipts are in the Receipts tab.</p>
+        <div className="max-h-[32rem] space-y-2 overflow-auto">
+          {todayOrders.map((o) => (
             <div key={o.id} className="flex items-center justify-between rounded border px-3 py-2">
-              <div>
-                <div className="font-medium">{o.order_no}</div>
-                <div className="text-xs text-gray-500">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{o.order_no}</span>
+                  <OrderStatusBadge status={o.status} />
+                </div>
+                <div className="truncate text-xs text-gray-500">
                   {o.customer_name ?? "—"} · {formatNaira(o.total_kobo)}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                {canApprove && (
+              <div className="flex shrink-0 items-center gap-2">
+                {o.status === "pending" && canApprove && (
                   <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
                 )}
-                <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
+                {o.status === "pending" && (
+                  <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
+                )}
                 <button onClick={() => reprint(o.id)} className="rounded border px-2 py-1 text-xs">Print</button>
               </div>
             </div>
           ))}
-          {pendingOrders.length === 0 && <p className="py-6 text-center text-gray-400">No orders waiting.</p>}
+          {todayOrders.length === 0 && <p className="py-6 text-center text-gray-400">No orders yet today.</p>}
         </div>
       </div>
 

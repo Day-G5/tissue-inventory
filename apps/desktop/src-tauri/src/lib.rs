@@ -11,6 +11,7 @@ pub fn run() {
             hub::hub_stop,
             hub::hub_running,
             hub::lan_ip,
+            hub::discover_hub,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

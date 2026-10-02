@@ -1,6 +1,7 @@
 import type { Database } from "./db.js";
 import { getSyncConfig, getState, setState } from "./settings.js";
 import { errorText } from "../lib/err.js";
+import { emitDataChanged } from "./events.js";
 import {
   PushResponseSchema,
   SYNC_INTERVAL_MS,
@@ -79,6 +80,7 @@ interface Parser<T> {
 
 export interface PullResult {
   skipped: number;
+  changed: number; // rows actually inserted/updated locally (drives UI refresh)
 }
 
 /** Pull catalogue, staff and transactions since the last watermark. Each row is
@@ -101,26 +103,28 @@ export async function pullOnce(db: Database): Promise<PullResult> {
   const serverTime = typeof raw.server_time === "string" ? raw.server_time : null;
   if (!serverTime) throw new Error("pull response missing server_time");
 
-  let skipped = 0;
+  const totals = { skipped: 0, changed: 0 };
+  const add = (r: { skipped: number; changed: number }) => { totals.skipped += r.skipped; totals.changed += r.changed; };
   // Order matters for FKs: users/products before the rows that reference them.
-  skipped += await applyEach(arr("users"), UserSchema, (u) => upsertUser(db, u), "user");
-  skipped += await applyEach(arr("products"), ProductSchema, (p) => upsertProduct(db, p), "product");
-  skipped += await applyEach(arr("orders"), OrderSchema, (o) => upsertOrder(db, o), "order");
-  skipped += await applyEach(arr("order_items"), OrderItemSchema, (it) => insertOrderItem(db, it), "order_item");
-  skipped += await applyEach(arr("stock_movements"), StockMovementSchema, (m) => applyPulledMovement(db, m), "stock_movement");
+  add(await applyEach(arr("users"), UserSchema, (u) => upsertUser(db, u), "user"));
+  add(await applyEach(arr("products"), ProductSchema, (p) => upsertProduct(db, p), "product"));
+  add(await applyEach(arr("orders"), OrderSchema, (o) => upsertOrder(db, o), "order"));
+  add(await applyEach(arr("order_items"), OrderItemSchema, (it) => insertOrderItem(db, it), "order_item"));
+  add(await applyEach(arr("stock_movements"), StockMovementSchema, (m) => applyPulledMovement(db, m), "stock_movement"));
 
   await setState(db, "last_pull_at", serverTime);
-  return { skipped };
+  return totals;
 }
 
 /** Validate+apply each row independently; count and log the ones that fail. */
 async function applyEach<T>(
   rows: unknown[],
   schema: Parser<T>,
-  apply: (row: T) => Promise<void>,
+  apply: (row: T) => Promise<number>,
   label: string,
-): Promise<number> {
+): Promise<{ skipped: number; changed: number }> {
   let skipped = 0;
+  let changed = 0;
   for (const row of rows) {
     const parsed = schema.safeParse(row);
     if (!parsed.success) {
@@ -129,18 +133,18 @@ async function applyEach<T>(
       continue;
     }
     try {
-      await apply(parsed.data);
+      changed += await apply(parsed.data);
     } catch (e) {
       skipped++;
       console.error(`sync pull: skipped a ${label} row (${errorText(e)}):`, row);
     }
   }
-  return skipped;
+  return { skipped, changed };
 }
 
 // Orders: last-write-wins on updated_at (status flows pending -> released/cancelled).
-async function upsertOrder(db: Database, o: Order): Promise<void> {
-  await db.execute(
+async function upsertOrder(db: Database, o: Order): Promise<number> {
+  const res = await db.execute(
     "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
@@ -149,33 +153,37 @@ async function upsertOrder(db: Database, o: Order): Promise<void> {
       "WHERE excluded.updated_at > orders.updated_at",
     [o.id, o.location_id, o.order_no, o.customer_name ?? null, o.user_id, o.status, o.subtotal_ex_vat_kobo, o.vat_kobo, o.total_kobo, o.payment_method ?? null, o.note ?? null, o.created_at, o.released_at ?? null, o.released_by ?? null, o.updated_at ?? ""],
   );
+  return res.rowsAffected ?? 0;
 }
 
 // Order items are immutable; insert-or-ignore is idempotent.
-async function insertOrderItem(db: Database, it: OrderItem): Promise<void> {
-  await db.execute(
+async function insertOrderItem(db: Database, it: OrderItem): Promise<number> {
+  const res = await db.execute(
     "INSERT OR IGNORE INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
     [it.id, it.order_id, it.product_id, it.qty, it.unit_price_kobo, it.line_total_kobo],
   );
+  return res.rowsAffected ?? 0;
 }
 
 // Movements are append-only. qty_on_hand is the running sum of movements, each
 // applied exactly once: only bump qty when the movement row is newly inserted
 // (locally-made movements already exist, so they are not double-counted).
-async function applyPulledMovement(db: Database, m: StockMovement): Promise<void> {
+async function applyPulledMovement(db: Database, m: StockMovement): Promise<number> {
   const res = await db.execute(
     "INSERT OR IGNORE INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [m.id, m.location_id, m.product_id, m.type, m.qty_delta, m.unit_cost_kobo ?? null, m.reason ?? null, m.order_id ?? null, m.user_id, m.created_at],
   );
-  if ((res.rowsAffected ?? 0) > 0) {
+  const changed = res.rowsAffected ?? 0;
+  if (changed > 0) {
     await db.execute("UPDATE products SET qty_on_hand = qty_on_hand + ? WHERE id = ?", [m.qty_delta, m.product_id]);
   }
+  return changed;
 }
 
 // Catalogue rows: last-write-wins on updated_at. qty_on_hand stays local.
-async function upsertProduct(db: Database, p: Product): Promise<void> {
-  await db.execute(
+async function upsertProduct(db: Database, p: Product): Promise<number> {
+  const res = await db.execute(
     "INSERT INTO products (id, location_id, name, category, sku, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, " +
@@ -184,10 +192,11 @@ async function upsertProduct(db: Database, p: Product): Promise<void> {
       "WHERE excluded.updated_at > products.updated_at",
     [p.id, p.location_id, p.name, p.category ?? null, p.sku ?? null, p.cost_price_kobo, p.sell_price_kobo, p.low_stock_level, p.active, p.created_at, p.updated_at],
   );
+  return res.rowsAffected ?? 0;
 }
 
-async function upsertUser(db: Database, u: User): Promise<void> {
-  await db.execute(
+async function upsertUser(db: Database, u: User): Promise<number> {
+  const res = await db.execute(
     "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, role=excluded.role, " +
@@ -195,6 +204,7 @@ async function upsertUser(db: Database, u: User): Promise<void> {
       "WHERE excluded.updated_at > users.updated_at",
     [u.id, u.location_id, u.full_name, u.username, u.role, u.pin_hash, u.active, u.can_approve, u.created_at, u.updated_at],
   );
+  return res.rowsAffected ?? 0;
 }
 
 export async function pendingCount(db: Database): Promise<number> {
@@ -261,6 +271,8 @@ export function startSync(db: Database, onStatus: StatusFn): () => void {
       const push = await pushOnce(db);
       const pull = await pullOnce(db);
       const pending = await pendingCount(db);
+      // New data arrived from another device — tell the open screen to refresh.
+      if (pull.changed > 0) emitDataChanged();
       if (push.rejected.length > 0) {
         const detail = summarizeRejections(push.rejected);
         await setState(db, "last_sync_error", detail).catch(() => {});
