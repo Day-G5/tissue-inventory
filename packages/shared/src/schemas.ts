@@ -37,7 +37,6 @@ export const ProductSchema = z.object({
   item_code: z.string().nullable().optional(),
   barcode: z.string().nullable().optional(),
   unit_in_bundle: qty.nullable().optional(),
-  rsp_kobo: kobo.nullable().optional(), // recommended retail (per unit)
   vat_rate_bps: z.number().int(), // 750 = 7.5%
   cost_price_kobo: kobo, // Timsur's purchase cost (may be 0 until known)
   sell_price_kobo: kobo, // BUNDLE price EX-VAT

@@ -11,11 +11,10 @@ interface FormState {
   category: string;
   unit: string; // units per bundle
   sell: string; // bundle price EX-VAT (naira)
-  rsp: string;  // retail price per unit (naira)
   low: string;
 }
 
-const EMPTY: FormState = { name: "", brand: "", category: "", unit: "", sell: "", rsp: "", low: "5" };
+const EMPTY: FormState = { name: "", brand: "", category: "", unit: "", sell: "", low: "5" };
 
 function fromProduct(p: Product): FormState {
   return {
@@ -24,7 +23,6 @@ function fromProduct(p: Product): FormState {
     category: p.category ?? "",
     unit: p.unit_in_bundle != null ? String(p.unit_in_bundle) : "",
     sell: String(koboToNaira(p.sell_price_kobo)),
-    rsp: p.rsp_kobo != null ? String(koboToNaira(p.rsp_kobo)) : "",
     low: String(p.low_stock_level),
   };
 }
@@ -78,7 +76,6 @@ export function Products({ db }: { db: Database }) {
               <th className="px-3 py-2">Brand</th>
               <th className="px-3 py-2 text-right">Bundle ex-VAT</th>
               <th className="px-3 py-2 text-right">Incl. VAT</th>
-              <th className="px-3 py-2 text-right">RSP</th>
               <th className="px-3 py-2 text-right">On hand</th>
               <th className="px-3 py-2"></th>
             </tr>
@@ -93,13 +90,12 @@ export function Products({ db }: { db: Database }) {
                 <td className="px-3 py-2 text-gray-500">{p.brand ?? "—"}</td>
                 <td className="px-3 py-2 text-right">{formatNaira(p.sell_price_kobo)}</td>
                 <td className="px-3 py-2 text-right text-gray-500">{formatNaira(inclusiveKobo(p.sell_price_kobo, p.vat_rate_bps))}</td>
-                <td className="px-3 py-2 text-right text-gray-500">{p.rsp_kobo != null ? formatNaira(p.rsp_kobo) : "—"}</td>
                 <td className={"px-3 py-2 text-right " + (p.qty_on_hand <= p.low_stock_level ? "font-semibold text-red-600" : "")}>{p.qty_on_hand}</td>
                 <td className="px-3 py-2 text-right"><button onClick={() => setModal({ product: p })} className="text-brand underline">Edit</button></td>
               </tr>
             ))}
             {shown.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-6 text-center text-gray-400">No products.</td></tr>
+              <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-400">No products.</td></tr>
             )}
           </tbody>
         </table>
@@ -150,7 +146,6 @@ function ProductModal({
         category: form.category || null,
         unit_in_bundle: form.unit ? Number(form.unit) : null,
         sell_price_kobo: nairaToKobo(Number(form.sell) || 0),
-        rsp_kobo: form.rsp ? nairaToKobo(Number(form.rsp)) : null,
         low_stock_level: Number(form.low) || 0,
       };
       if (isEdit) {
@@ -198,10 +193,6 @@ function ProductModal({
           <div>
             <label className="mb-1 block text-sm font-medium">Sell ₦ <span className="font-normal text-gray-400">(ex-VAT/bundle)</span></label>
             <input className="mb-3 w-full rounded border px-3 py-2" inputMode="decimal" value={form.sell} onChange={set("sell")} placeholder="Bundle price" />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">RSP ₦ <span className="font-normal text-gray-400">(per unit)</span></label>
-            <input className="mb-3 w-full rounded border px-3 py-2" inputMode="decimal" value={form.rsp} onChange={set("rsp")} placeholder="Retail price" />
           </div>
         </div>
 

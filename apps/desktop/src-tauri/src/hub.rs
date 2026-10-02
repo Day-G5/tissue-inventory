@@ -121,14 +121,14 @@ fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<i
             params![s(d,"id"), s(d,"location_id"), s(d,"full_name"), s(d,"username"), s(d,"role"), s(d,"pin_hash"), i(d,"active"), i(d,"can_approve"), s(d,"created_at"), s(d,"updated_at")],
         )?,
         "product" => conn.execute(
-            "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, rsp_kobo, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,?15,?16,?17) \
+            "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,0,?14,?15,?16) \
              ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, \
              brand=excluded.brand, item_code=excluded.item_code, barcode=excluded.barcode, unit_in_bundle=excluded.unit_in_bundle, \
-             rsp_kobo=excluded.rsp_kobo, vat_rate_bps=excluded.vat_rate_bps, cost_price_kobo=excluded.cost_price_kobo, \
+             vat_rate_bps=excluded.vat_rate_bps, cost_price_kobo=excluded.cost_price_kobo, \
              sell_price_kobo=excluded.sell_price_kobo, low_stock_level=excluded.low_stock_level, active=excluded.active, updated_at=excluded.updated_at \
              WHERE excluded.updated_at > products.updated_at",
-            params![s(d,"id"), s(d,"location_id"), s(d,"name"), os(d,"category"), os(d,"sku"), os(d,"brand"), os(d,"item_code"), os(d,"barcode"), oi(d,"unit_in_bundle"), oi(d,"rsp_kobo"), i(d,"vat_rate_bps"), i(d,"cost_price_kobo"), i(d,"sell_price_kobo"), i(d,"low_stock_level"), i(d,"active"), s(d,"created_at"), s(d,"updated_at")],
+            params![s(d,"id"), s(d,"location_id"), s(d,"name"), os(d,"category"), os(d,"sku"), os(d,"brand"), os(d,"item_code"), os(d,"barcode"), oi(d,"unit_in_bundle"), i(d,"vat_rate_bps"), i(d,"cost_price_kobo"), i(d,"sell_price_kobo"), i(d,"low_stock_level"), i(d,"active"), s(d,"created_at"), s(d,"updated_at")],
         )?,
         "order" => conn.execute(
             "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) \

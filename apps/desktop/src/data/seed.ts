@@ -91,7 +91,6 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
     item_code: item.code || null,
     barcode: item.barcode || null,
     unit_in_bundle: item.unit_in_bundle ?? null,
-    rsp_kobo: item.rsp != null ? nairaToKobo(item.rsp) : null,
     vat_rate_bps: DEFAULT_VAT_BPS,
     cost_price_kobo: 0, // captured at Stock-In
     sell_price_kobo: item.bundle_ex_vat != null ? nairaToKobo(item.bundle_ex_vat) : 0,
@@ -103,7 +102,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
   }));
 
   const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "can_approve", "created_at", "updated_at"];
-  const PRODUCT_COLS = ["id", "location_id", "name", "category", "sku", "brand", "item_code", "barcode", "unit_in_bundle", "rsp_kobo", "vat_rate_bps", "cost_price_kobo", "sell_price_kobo", "low_stock_level", "qty_on_hand", "active", "created_at", "updated_at"];
+  const PRODUCT_COLS = ["id", "location_id", "name", "category", "sku", "brand", "item_code", "barcode", "unit_in_bundle", "vat_rate_bps", "cost_price_kobo", "sell_price_kobo", "low_stock_level", "qty_on_hand", "active", "created_at", "updated_at"];
 
   await insertMany(db, "users", USER_COLS, users.map((u) => USER_COLS.map((c) => (u as Record<string, unknown>)[c] ?? null)), 100);
   await insertMany(db, "products", PRODUCT_COLS, products.map((p) => PRODUCT_COLS.map((c) => (p as Record<string, unknown>)[c] ?? null)), 30);

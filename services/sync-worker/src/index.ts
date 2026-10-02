@@ -259,16 +259,16 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, rsp_kobo, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
+          "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?) " +
             "ON CONFLICT(id) DO UPDATE SET name=excluded.name, category=excluded.category, sku=excluded.sku, " +
             "brand=excluded.brand, item_code=excluded.item_code, barcode=excluded.barcode, unit_in_bundle=excluded.unit_in_bundle, " +
-            "rsp_kobo=excluded.rsp_kobo, vat_rate_bps=excluded.vat_rate_bps, " +
+            "vat_rate_bps=excluded.vat_rate_bps, " +
             "cost_price_kobo=excluded.cost_price_kobo, sell_price_kobo=excluded.sell_price_kobo, " +
             "low_stock_level=excluded.low_stock_level, active=excluded.active, updated_at=excluded.updated_at " +
             "WHERE excluded.updated_at > products.updated_at",
         )
-        .bind(d.id, d.location_id, d.name, d.category ?? null, d.sku ?? null, d.brand ?? null, d.item_code ?? null, d.barcode ?? null, d.unit_in_bundle ?? null, d.rsp_kobo ?? null, d.vat_rate_bps, d.cost_price_kobo, d.sell_price_kobo, d.low_stock_level, d.active, d.created_at, d.updated_at);
+        .bind(d.id, d.location_id, d.name, d.category ?? null, d.sku ?? null, d.brand ?? null, d.item_code ?? null, d.barcode ?? null, d.unit_in_bundle ?? null, d.vat_rate_bps, d.cost_price_kobo, d.sell_price_kobo, d.low_stock_level, d.active, d.created_at, d.updated_at);
       break;
     }
     case "order": {

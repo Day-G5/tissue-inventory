@@ -45,7 +45,6 @@ export function Lookup({ db }: { db: Database }) {
               <th className="px-3 py-2">Product</th>
               <th className="px-3 py-2">Brand</th>
               <th className="px-3 py-2 text-right">Bundle (incl. VAT)</th>
-              <th className="px-3 py-2 text-right">RSP</th>
               <th className="px-3 py-2 text-right">In stock</th>
             </tr>
           </thead>
@@ -61,12 +60,11 @@ export function Lookup({ db }: { db: Database }) {
                   {formatNaira(inclusiveKobo(p.sell_price_kobo, p.vat_rate_bps))}
                   <div className="text-xs text-gray-400">{formatNaira(p.sell_price_kobo)} ex-VAT</div>
                 </td>
-                <td className="px-3 py-2 text-right text-gray-500">{p.rsp_kobo != null ? formatNaira(p.rsp_kobo) : "—"}</td>
                 <td className={"px-3 py-2 text-right " + (p.qty_on_hand <= p.low_stock_level ? "font-semibold text-red-600" : "")}>{p.qty_on_hand}</td>
               </tr>
             ))}
             {shown.length === 0 && (
-              <tr><td colSpan={5} className="px-4 py-6 text-center text-gray-400">No matches.</td></tr>
+              <tr><td colSpan={4} className="px-4 py-6 text-center text-gray-400">No matches.</td></tr>
             )}
           </tbody>
         </table>

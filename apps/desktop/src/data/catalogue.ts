@@ -9,7 +9,6 @@ export interface CatalogueItem {
   unit_in_bundle: number | null;
   bundle_ex_vat: number | null;
   bundle_inc_vat: number | null;
-  rsp: number | null;
   barcode: string | null;
 }
 

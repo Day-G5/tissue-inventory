@@ -59,11 +59,11 @@ for (const item of catalogue) {
   const row = [
     seedProductId(item.supplier, item.name), LOCATION, item.name, item.category || null, null,
     item.supplier || null, item.code || null, item.barcode || null, item.unit_in_bundle ?? null,
-    item.rsp != null ? nairaToKobo(item.rsp) : null, VAT_BPS, 0,
+    VAT_BPS, 0,
     item.bundle_ex_vat != null ? nairaToKobo(item.bundle_ex_vat) : 0, LOW_STOCK, 0, 1, now, now,
   ];
   out.push(
-    `INSERT OR REPLACE INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, rsp_kobo, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) VALUES (` +
+    `INSERT OR REPLACE INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) VALUES (` +
     row.map(q).join(", ") + `);`,
   );
 }
