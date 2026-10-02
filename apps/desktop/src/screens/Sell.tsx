@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
 import { listProducts } from "../data/products.js";
 import {
-  raiseOrder, releaseOrder, cancelOrder, listTodayOrders, getOrderWithItems,
+  raiseOrder, releaseOrder, cancelOrder, listTodayOrders, getOrderWithItems, orderShortfalls,
   type CartLine,
 } from "../data/orders.js";
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
+import { useToasts, ToastHost } from "../components/Toast.js";
+import { errorText } from "../lib/err.js";
 import {
   formatNaira, koboToNaira, nairaToKobo, orderVatTotals,
   type Product, type Order, type PaymentMethod,
@@ -18,13 +20,23 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [productId, setProductId] = useState("");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
   const [customer, setCustomer] = useState("");
   const [payment, setPayment] = useState<PaymentMethod | "">("");
   const [note, setNote] = useState("");
   const [receiptHtml, setReceiptHtml] = useState<string | null>(null);
+  const [confirmAdd, setConfirmAdd] = useState<{ line: CartLine; warnings: string[] } | null>(null);
+  const [releaseWarn, setReleaseWarn] = useState<{ orderId: string; shortfalls: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const { toasts, push, dismiss } = useToasts();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
 
   const isAdmin = user.role === "admin";
 
@@ -32,27 +44,93 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     setProducts(await listProducts(db));
     setOrders(await listTodayOrders(db, isAdmin ? undefined : user.id));
   }
-  useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
+  useEffect(() => { reload().catch((e) => setError(errorText(e))); }, []);
 
   const totals = useMemo(() => orderVatTotals(cart), [cart]);
 
-  function onPickProduct(id: string) {
-    setProductId(id);
-    const p = products.find((x) => x.id === id);
-    if (p) setPrice(String(koboToNaira(p.sell_price_kobo)));
+  function label(p: Product): string {
+    return `${p.brand ? `[${p.brand}] ` : ""}${p.name}`;
+  }
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    const terms = q.split(/\s+/);
+    return products.filter((p) => {
+      const hay = `${p.name} ${p.brand ?? ""} ${p.item_code ?? ""}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [products, query]);
+
+  function pickProduct(p: Product) {
+    setProductId(p.id);
+    setPrice(String(koboToNaira(p.sell_price_kobo)));
+    setQuery(label(p));
+    setOpen(false);
+    qtyRef.current?.focus();
+    qtyRef.current?.select();
+  }
+
+  function onQueryChange(v: string) {
+    setQuery(v);
+    setOpen(true);
+    setHi(0);
+    setProductId(""); // force a re-pick until a match is chosen
+  }
+
+  function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setOpen(true);
+      setHi((h) => Math.min(h + 1, matches.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHi((h) => Math.max(h - 1, 0));
+    } else if (e.key === "Enter") {
+      if (open && matches[hi]) { e.preventDefault(); pickProduct(matches[hi]); }
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  function commitLine(line: CartLine) {
+    setCart((c) => [...c, line]);
+    setConfirmAdd(null);
+    setProductId(""); setQuery(""); setQty("1"); setPrice(""); setOpen(false);
   }
 
   function addLine() {
     setError(null);
     const p = products.find((x) => x.id === productId);
-    if (!p) { setError("Pick a product."); return; }
+    if (!p) { setError("Pick a product from the list."); searchRef.current?.focus(); return; }
     const q = Number(qty);
     if (!Number.isInteger(q) || q <= 0) { setError("Quantity must be a positive whole number."); return; }
     const unit = nairaToKobo(Number(price) || 0);
     if (unit <= 0) { setError("Enter a price."); return; }
-    setCart((c) => [...c, { product_id: p.id, name: p.name, qty: q, unit_price_kobo: unit, vat_rate_bps: p.vat_rate_bps }]);
-    setProductId(""); setQty("1"); setPrice("");
+    const line: CartLine = { product_id: p.id, name: p.name, qty: q, unit_price_kobo: unit, vat_rate_bps: p.vat_rate_bps };
+
+    // Warn (don't block) on a modified price or selling beyond what's in stock.
+    const warnings: string[] = [];
+    if (unit !== p.sell_price_kobo) {
+      warnings.push(`Price is ${formatNaira(unit)} ex-VAT, not the standard ${formatNaira(p.sell_price_kobo)}.`);
+    }
+    if (p.qty_on_hand <= 0) {
+      warnings.push(`${p.name} is out of stock (0 in stock).`);
+    } else if (p.qty_on_hand < q) {
+      warnings.push(`Only ${p.qty_on_hand} of ${p.name} in stock, but selling ${q}.`);
+    }
+    if (warnings.length > 0) {
+      setConfirmAdd({ line, warnings });
+      return;
+    }
+    commitLine(line);
   }
+
+  const pendingOrders = orders.filter((o) => o.status === "pending");
+  const selectedProduct = products.find((p) => p.id === productId);
+  const priceModified =
+    !!selectedProduct && price.trim() !== "" &&
+    nairaToKobo(Number(price) || 0) !== selectedProduct.sell_price_kobo;
 
   function removeLine(i: number) {
     setCart((c) => c.filter((_, idx) => idx !== i));
@@ -60,6 +138,11 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
 
   async function raise() {
     setError(null);
+    if (!payment) {
+      const m = "Select a payment type before raising the order.";
+      setError(m); push("error", m);
+      return;
+    }
     try {
       const { order, items } = await raiseOrder(db, user, {
         customer_name: customer,
@@ -69,36 +152,58 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       });
       setReceiptHtml(buildReceiptHtml(order, items, user.full_name));
       setCart([]); setCustomer(""); setPayment(""); setNote("");
+      push("success", `Order ${order.order_no} raised for approval.`);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err));
+      push("error", errorText(err));
     }
   }
 
   async function release(orderId: string) {
     setError(null);
     try {
-      await releaseOrder(db, user, orderId);
+      const shortfalls = await orderShortfalls(db, orderId);
+      if (shortfalls.length > 0) {
+        setReleaseWarn({ orderId, shortfalls });
+        return;
+      }
+      await doRelease(orderId, false);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  async function doRelease(orderId: string, allowShortfall: boolean) {
+    setError(null);
+    try {
+      const released = await releaseOrder(db, user, orderId, allowShortfall);
+      setReleaseWarn(null);
       const full = await getOrderWithItems(db, orderId);
-      if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, user.full_name));
+      if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, full.raisedByName ?? user.full_name, full.releasedByName ?? user.full_name));
+      push("success", `Order ${released.order_no} released — stock updated.`);
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      setReleaseWarn(null);
+      setError(errorText(err));
+      push("error", errorText(err));
     }
   }
 
   async function reprint(orderId: string) {
     const full = await getOrderWithItems(db, orderId);
-    if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, user.full_name));
+    if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, full.raisedByName ?? user.full_name, full.releasedByName));
   }
 
   async function cancel(orderId: string) {
     setError(null);
     try {
       await cancelOrder(db, user, orderId);
+      push("success", "Order cancelled.");
       await reload();
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err));
+      push("error", errorText(err));
     }
   }
 
@@ -108,17 +213,52 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       <div className="rounded-xl bg-white p-5 shadow">
         <h2 className="mb-4 text-xl font-bold text-brand">New order</h2>
 
-        <div className="grid grid-cols-6 gap-2">
-          <select className="col-span-3 rounded border px-2 py-2" value={productId} onChange={(e) => onPickProduct(e.target.value)}>
-            <option value="">Select product…</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>{p.brand ? `[${p.brand}] ` : ""}{p.name} ({p.qty_on_hand} in stock)</option>
-            ))}
-          </select>
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Bundles" />
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="₦ ex-VAT" />
+        <div className="relative">
+          <input
+            ref={searchRef}
+            className="w-full rounded border px-2 py-2"
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onKeyDown={onSearchKey}
+            placeholder="Type to find a product…"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {open && (
+              <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded border bg-white shadow-lg">
+                {matches.length === 0 && (
+                  <li className="px-3 py-2 text-sm text-gray-400">No matching product.</li>
+                )}
+                {matches.slice(0, 50).map((p, i) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => { e.preventDefault(); pickProduct(p); }}
+                      onMouseEnter={() => setHi(i)}
+                      className={"flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm " + (i === hi ? "bg-brand/10" : "hover:bg-gray-50")}
+                    >
+                      <span className="truncate">{label(p)}</span>
+                      <span className={"shrink-0 text-xs " + (p.qty_on_hand > 0 ? "text-gray-400" : "text-red-500")}>
+                        {p.qty_on_hand} in stock
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+          )}
+        </div>
+        <div className="mt-2 grid grid-cols-6 gap-2">
+          <input ref={priceRef} className="col-span-3 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); qtyRef.current?.focus(); qtyRef.current?.select(); } }} placeholder="₦ ex-VAT" />
+          <input ref={qtyRef} className="col-span-2 rounded border px-2 py-2" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLine(); } }} placeholder="Bundles" />
           <button onClick={addLine} className="col-span-1 rounded bg-brand text-white hover:bg-brand-light">Add</button>
         </div>
+        {priceModified && selectedProduct && (
+          <p className="mt-1 text-xs text-amber-600">
+            ⚠ Modified price — standard is {formatNaira(selectedProduct.sell_price_kobo)} ex-VAT.
+          </p>
+        )}
 
         <table className="mt-4 w-full text-sm">
           <tbody>
@@ -146,6 +286,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
             <option value="">Payment…</option>
             <option value="cash">Cash</option>
             <option value="transfer">Transfer</option>
+            <option value="pos">POS</option>
           </select>
           <input className="col-span-2 rounded border px-3 py-2" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
@@ -154,18 +295,21 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
 
         <button
           onClick={raise}
-          disabled={cart.length === 0}
+          disabled={cart.length === 0 || !payment}
           className="mt-4 w-full rounded bg-brand py-3 font-semibold text-white hover:bg-brand-light disabled:opacity-50"
         >
           Raise order & print for approval
         </button>
+        {cart.length > 0 && !payment && (
+          <p className="mt-2 text-center text-xs text-amber-600">Select a payment type to raise this order.</p>
+        )}
       </div>
 
-      {/* Today's orders */}
+      {/* Orders waiting for approval / release */}
       <div className="rounded-xl bg-white p-5 shadow">
-        <h2 className="mb-4 text-xl font-bold text-brand">{isAdmin ? "Orders — approve & release" : "My orders today"}</h2>
+        <h2 className="mb-4 text-xl font-bold text-brand">{isAdmin ? "Orders — approve & release" : "My pending orders"}</h2>
         <div className="space-y-2">
-          {orders.map((o) => (
+          {pendingOrders.map((o) => (
             <div key={o.id} className="flex items-center justify-between rounded border px-3 py-2">
               <div>
                 <div className="font-medium">{o.order_no}</div>
@@ -174,33 +318,52 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <StatusBadge status={o.status} />
-                {o.status === "pending" && (
-                  <>
-                    {isAdmin && (
-                      <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
-                    )}
-                    <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
-                  </>
+                {isAdmin && (
+                  <button onClick={() => release(o.id)} className="rounded bg-green-600 px-2 py-1 text-xs text-white hover:bg-green-700">Release</button>
                 )}
+                <button onClick={() => cancel(o.id)} className="rounded border px-2 py-1 text-xs">Cancel</button>
                 <button onClick={() => reprint(o.id)} className="rounded border px-2 py-1 text-xs">Print</button>
               </div>
             </div>
           ))}
-          {orders.length === 0 && <p className="py-6 text-center text-gray-400">No orders today.</p>}
+          {pendingOrders.length === 0 && <p className="py-6 text-center text-gray-400">No orders waiting.</p>}
         </div>
       </div>
 
+      {confirmAdd && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+            <p className="mb-2 text-center font-semibold text-amber-700">Please confirm</p>
+            <ul className="mb-5 list-disc space-y-1 pl-5 text-sm text-gray-600">
+              {confirmAdd.warnings.map((w, i) => <li key={i}>{w}</li>)}
+            </ul>
+            <div className="flex justify-center gap-2">
+              <button onClick={() => setConfirmAdd(null)} className="rounded border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={() => commitLine(confirmAdd.line)} className="rounded bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Add anyway</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {releaseWarn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+            <p className="mb-1 text-center font-semibold text-amber-700">Not enough stock</p>
+            <p className="mb-2 text-center text-sm text-gray-600">Releasing will take these below zero:</p>
+            <ul className="mb-5 list-disc space-y-1 pl-5 text-sm text-gray-600">
+              {releaseWarn.shortfalls.map((s, i) => <li key={i}>{s}</li>)}
+            </ul>
+            <div className="flex justify-center gap-2">
+              <button onClick={() => setReleaseWarn(null)} className="rounded border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={() => doRelease(releaseWarn.orderId, true)} className="rounded bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Release anyway</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {receiptHtml && <ReceiptModal html={receiptHtml} onClose={() => setReceiptHtml(null)} />}
+
+      <ToastHost toasts={toasts} dismiss={dismiss} />
     </div>
   );
-}
-
-function StatusBadge({ status }: { status: Order["status"] }) {
-  const map: Record<Order["status"], string> = {
-    pending: "bg-amber-100 text-amber-700",
-    released: "bg-green-100 text-green-700",
-    cancelled: "bg-gray-100 text-gray-500",
-  };
-  return <span className={"rounded px-2 py-0.5 text-xs font-medium " + map[status]}>{status}</span>;
 }

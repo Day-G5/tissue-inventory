@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS orders (
   status         TEXT NOT NULL DEFAULT 'pending'
                    CHECK (status IN ('pending', 'released', 'cancelled')),
   total_kobo     INTEGER NOT NULL,
-  payment_method TEXT CHECK (payment_method IN ('cash', 'transfer')),
+  payment_method TEXT CHECK (payment_method IN ('cash', 'transfer', 'pos')),
   note           TEXT,
   created_at     TEXT NOT NULL,
   released_at    TEXT,                   -- when stock was released (the sale time)

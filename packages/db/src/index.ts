@@ -6,6 +6,7 @@
 import coreInit from "../migrations/0001_init.sql?raw";
 import coreCatalogue from "../migrations/0002_catalogue.sql?raw";
 import localSync from "../migrations/local-only/0001_sync.sql?raw";
+import localOutboxEntities from "../migrations/local-only/0002_outbox_entities.sql?raw";
 
 export interface Migration {
   version: number;
@@ -23,4 +24,5 @@ export const coreMigrations: Migration[] = [
 export const localMigrations: Migration[] = [
   ...coreMigrations,
   { version: 101, name: "0001_sync", sql: localSync },
+  { version: 102, name: "0002_outbox_entities", sql: localOutboxEntities },
 ];

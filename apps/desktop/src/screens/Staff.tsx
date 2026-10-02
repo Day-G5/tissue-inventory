@@ -1,3 +1,4 @@
+import { errorText } from "../lib/err.js";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
@@ -17,7 +18,7 @@ export function Staff({ db, user }: { db: Database; user: SessionUser }) {
   const [msg, setMsg] = useState<string | null>(null);
 
   async function reload() { setStaff(await listStaff(db)); }
-  useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
+  useEffect(() => { reload().catch((e) => setError(errorText(e))); }, []);
 
   const activeSales = staff.filter((s) => s.role === "salesperson" && s.active === 1).length;
   const canAdd = activeSales < MAX_SALESPEOPLE;
@@ -25,7 +26,7 @@ export function Staff({ db, user }: { db: Database; user: SessionUser }) {
   async function run(fn: () => Promise<void>, okMsg: string) {
     setError(null); setMsg(null);
     try { await fn(); setMsg(okMsg); await reload(); }
-    catch (err) { setError((err as Error).message); }
+    catch (err) { setError(errorText(err)); }
   }
 
   async function submitAdd(e: FormEvent) {

@@ -7,7 +7,7 @@ export type Role = (typeof ROLES)[number];
 export const MOVEMENT_TYPES = ["in", "out", "sale"] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
-export const PAYMENT_METHODS = ["cash", "transfer"] as const;
+export const PAYMENT_METHODS = ["cash", "transfer", "pos"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const ORDER_STATUSES = ["pending", "released", "cancelled"] as const;

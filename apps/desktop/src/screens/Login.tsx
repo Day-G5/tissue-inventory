@@ -1,7 +1,8 @@
+import { errorText } from "../lib/err.js";
 import { useState, type FormEvent } from "react";
 import type { Database } from "../data/db.js";
 import { loginByUsername, type SessionUser } from "../data/auth.js";
-import { BUSINESS_NAME } from "../config.js";
+import { BUSINESS_NAME, APP_VERSION } from "../config.js";
 
 export function Login({ db, onLogin }: { db: Database; onLogin: (user: SessionUser) => void }) {
   const [username, setUsername] = useState("");
@@ -23,7 +24,7 @@ export function Login({ db, onLogin }: { db: Database; onLogin: (user: SessionUs
         onLogin(user);
       }
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -68,6 +69,7 @@ export function Login({ db, onLogin }: { db: Database; onLogin: (user: SessionUs
         <p className="mt-4 text-center text-xs text-gray-400">
           Forgot your password? Ask your admin to reset it.
         </p>
+        <p className="mt-2 text-center text-[10px] text-gray-300">v{APP_VERSION}</p>
       </form>
     </div>
   );

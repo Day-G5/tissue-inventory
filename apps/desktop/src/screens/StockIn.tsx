@@ -1,114 +1,320 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { errorText } from "../lib/err.js";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
 import { listProducts } from "../data/products.js";
-import { receiveStock, removeStock } from "../data/stock.js";
+import {
+  receiveStock, removeStock, recentStockActivity, type StockActivityRow,
+} from "../data/stock.js";
+import { useToasts, ToastHost } from "../components/Toast.js";
 import { formatNaira, koboToNaira, nairaToKobo, type Product } from "@tissue/shared";
 
-type Mode = "in" | "out";
 const REASONS = ["Damage", "Return to supplier", "Internal use", "Correction", "Other"];
 
 export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
   const [products, setProducts] = useState<Product[]>([]);
-  const [mode, setMode] = useState<Mode>("in");
-  const [productId, setProductId] = useState("");
-  const [qty, setQty] = useState("");
-  const [cost, setCost] = useState("");
-  const [reason, setReason] = useState(REASONS[0]);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [activity, setActivity] = useState<StockActivityRow[]>([]);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<null | "in" | "out">(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function reload() { setProducts(await listProducts(db)); }
-  useEffect(() => { reload().catch((e) => setError((e as Error).message)); }, []);
+  const { toasts, push, dismiss } = useToasts();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const isAdmin = user.role === "admin";
 
-  function onPick(id: string) {
-    setProductId(id);
-    const p = products.find((x) => x.id === id);
-    if (p) setCost(String(koboToNaira(p.cost_price_kobo)));
+  async function reload() {
+    setProducts(await listProducts(db));
+    setActivity(await recentStockActivity(db, isAdmin ? undefined : user.id));
   }
+  useEffect(() => { reload().catch((e) => setError(errorText(e))); }, []);
+
+  const selected = useMemo(
+    () => products.find((p) => p.id === selectedId) ?? null,
+    [products, selectedId],
+  );
+
+  const lowStock = useMemo(
+    () => products.filter((p) => p.qty_on_hand <= p.low_stock_level),
+    [products],
+  );
+
+  function label(p: Product): string {
+    return `${p.brand ? `[${p.brand}] ` : ""}${p.name}`;
+  }
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    const terms = q.split(/\s+/);
+    return products.filter((p) => {
+      const hay = `${p.name} ${p.brand ?? ""} ${p.item_code ?? ""}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [products, query]);
+
+  function pickProduct(p: Product) {
+    setSelectedId(p.id);
+    setQuery(label(p));
+    setOpen(false);
+    setError(null);
+  }
+
+  function onQueryChange(v: string) {
+    setQuery(v);
+    setOpen(true);
+    setHi(0);
+    setSelectedId(null);
+  }
+
+  function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setOpen(true);
+      setHi((h) => Math.min(h + 1, matches.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHi((h) => Math.max(h - 1, 0));
+    } else if (e.key === "Enter") {
+      if (open && matches[hi]) { e.preventDefault(); pickProduct(matches[hi]); }
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  function onSaved(message: string) {
+    push("success", message);
+    setOverlay(null);
+    reload().catch((e) => setError(errorText(e)));
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <h2 className="text-xl font-bold text-brand">Stock</h2>
+
+      {lowStock.length > 0 && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+          <p className="mb-2 font-medium text-amber-800">
+            ⚠ {lowStock.length} product{lowStock.length > 1 ? "s" : ""} low on stock — time to reorder
+          </p>
+          <ul className="max-h-44 space-y-1 overflow-auto text-sm">
+            {lowStock.map((p) => (
+              <li key={p.id} className="flex justify-between gap-3">
+                <span className="truncate">{label(p)}</span>
+                <span className={"shrink-0 " + (p.qty_on_hand <= 0 ? "font-semibold text-red-600" : "text-amber-700")}>
+                  {p.qty_on_hand} left · reorder at {p.low_stock_level}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Find a product, then receive or remove */}
+      <div className="rounded-xl bg-white p-5 shadow">
+        <div className="relative">
+          <input
+            ref={searchRef}
+            className="w-full rounded border px-3 py-2"
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            onFocus={() => setOpen(true)}
+            onBlur={() => setTimeout(() => setOpen(false), 120)}
+            onKeyDown={onSearchKey}
+            placeholder="Type to find a product…"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {open && (
+            <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded border bg-white shadow-lg">
+              {matches.length === 0 && (
+                <li className="px-3 py-2 text-sm text-gray-400">No matching product.</li>
+              )}
+              {matches.slice(0, 50).map((p, i) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => { e.preventDefault(); pickProduct(p); }}
+                    onMouseEnter={() => setHi(i)}
+                    className={"flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm " + (i === hi ? "bg-brand/10" : "hover:bg-gray-50")}
+                  >
+                    <span>{label(p)}</span>
+                    <span className={"shrink-0 text-xs " + (p.qty_on_hand > 0 ? "text-gray-400" : "text-red-500")}>
+                      {p.qty_on_hand} in stock
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {selected && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-gray-50 px-4 py-3">
+            <div>
+              <div className="font-medium">{label(selected)}</div>
+              <div className="text-sm text-gray-500">
+                {selected.qty_on_hand} in stock · cost {formatNaira(selected.cost_price_kobo)}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => { setOverlay("in"); setError(null); }} className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light">Receive stock</button>
+              <button onClick={() => { setOverlay("out"); setError(null); }} className="rounded border border-brand px-4 py-2 text-sm font-medium text-brand hover:bg-brand hover:text-white">Remove stock</button>
+            </div>
+          </div>
+        )}
+
+        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+      </div>
+
+      {/* Recent activity */}
+      <div className="rounded-xl bg-white p-5 shadow">
+        <h3 className="mb-3 font-semibold text-brand-light">
+          {isAdmin ? "Recent stock activity" : "My recent stock activity"}
+        </h3>
+        <div className="space-y-1">
+          {activity.map((a) => (
+            <div key={a.id} className="flex items-center justify-between gap-3 border-t py-2 text-sm first:border-t-0">
+              <div className="min-w-0">
+                <span className={"mr-2 inline-block rounded px-1.5 py-0.5 text-xs font-medium " + (a.type === "in" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+                  {a.qty_delta > 0 ? `+${a.qty_delta}` : a.qty_delta}
+                </span>
+                <span className="font-medium">{a.product_name}</span>
+                {a.reason && <span className="text-gray-500"> · {a.reason}</span>}
+              </div>
+              <div className="shrink-0 text-right text-xs text-gray-400">
+                {isAdmin && a.user_name && <div>{a.user_name}</div>}
+                <div>{new Date(a.created_at).toLocaleString("en-NG", { dateStyle: "short", timeStyle: "short" })}</div>
+              </div>
+            </div>
+          ))}
+          {activity.length === 0 && <p className="py-6 text-center text-gray-400">No stock activity yet.</p>}
+        </div>
+      </div>
+
+      {overlay && selected && (
+        <StockOverlay
+          db={db}
+          user={user}
+          mode={overlay}
+          product={selected}
+          onClose={() => setOverlay(null)}
+          onSaved={onSaved}
+          onError={(m) => push("error", m)}
+        />
+      )}
+
+      <ToastHost toasts={toasts} dismiss={dismiss} />
+    </div>
+  );
+}
+
+function StockOverlay({
+  db, user, mode, product, onClose, onSaved, onError,
+}: {
+  db: Database;
+  user: SessionUser;
+  mode: "in" | "out";
+  product: Product;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [qty, setQty] = useState("");
+  const [cost, setCost] = useState(mode === "in" ? String(koboToNaira(product.cost_price_kobo)) : "");
+  const [reason, setReason] = useState(REASONS[0]);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setError(null); setMsg(null);
+    setError(null);
+    const q = Number(qty);
+    if (!Number.isInteger(q) || q <= 0) {
+      const m = "Quantity must be a positive whole number.";
+      setError(m); onError(m); return;
+    }
+    setBusy(true);
     try {
-      const p = products.find((x) => x.id === productId);
-      if (!p) throw new Error("Pick a product.");
-      const q = Number(qty);
-      if (!Number.isInteger(q) || q <= 0) throw new Error("Quantity must be a positive whole number.");
       if (mode === "in") {
-        await receiveStock(db, user, { product_id: productId, qty: q, unit_cost_kobo: cost ? nairaToKobo(Number(cost)) : null });
-        setMsg(`Received ${q} into ${p.name}.`);
+        await receiveStock(db, user, {
+          product_id: product.id, qty: q,
+          unit_cost_kobo: cost ? nairaToKobo(Number(cost)) : null,
+          note,
+        });
+        onSaved(`Received ${q} into ${product.name}.`);
       } else {
-        await removeStock(db, user, { product_id: productId, qty: q, reason });
-        setMsg(`Removed ${q} from ${p.name} (${reason}).`);
+        await removeStock(db, user, { product_id: product.id, qty: q, reason, note });
+        onSaved(`Removed ${q} from ${product.name} (${reason}).`);
       }
-      setProductId(""); setQty(""); setCost("");
-      await reload();
     } catch (err) {
-      setError((err as Error).message);
+      const m = errorText(err);
+      setError(m); onError(m);
+      setBusy(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="mb-4 flex items-center gap-3">
-        <h2 className="text-xl font-bold text-brand">Stock</h2>
-        <div className="flex overflow-hidden rounded border">
-          <button
-            onClick={() => { setMode("in"); setMsg(null); setError(null); }}
-            className={"px-4 py-1.5 text-sm " + (mode === "in" ? "bg-brand text-white" : "bg-white text-gray-600")}
-          >Receive (in)</button>
-          <button
-            onClick={() => { setMode("out"); setMsg(null); setError(null); }}
-            className={"px-4 py-1.5 text-sm " + (mode === "out" ? "bg-brand text-white" : "bg-white text-gray-600")}
-          >Remove (out)</button>
-        </div>
-      </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <form onSubmit={submit} className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+        <h3 className="text-lg font-bold text-brand">
+          {mode === "in" ? "Receive stock" : "Remove stock"}
+        </h3>
+        <p className="mb-4 text-sm text-gray-500">
+          {product.brand ? `[${product.brand}] ` : ""}{product.name} · {product.qty_on_hand} in stock
+        </p>
 
-      <form onSubmit={submit} className="mb-6 grid grid-cols-6 gap-2 rounded-xl bg-white p-4 shadow">
-        <select className="col-span-3 rounded border px-2 py-2" value={productId} onChange={(e) => onPick(e.target.value)}>
-          <option value="">Select product…</option>
-          {products.map((p) => (
-            <option key={p.id} value={p.id}>{p.name} ({p.qty_on_hand} in stock)</option>
-          ))}
-        </select>
-        <input className="col-span-1 rounded border px-2 py-2" inputMode="numeric" placeholder="Qty" value={qty} onChange={(e) => setQty(e.target.value)} />
+        <label className="mb-1 block text-sm font-medium">Quantity (bundles)</label>
+        <input
+          className="mb-3 w-full rounded border px-3 py-2"
+          inputMode="numeric"
+          value={qty}
+          onChange={(e) => setQty(e.target.value)}
+          autoFocus
+          placeholder="e.g. 10"
+        />
+
         {mode === "in" ? (
-          <input className="col-span-1 rounded border px-2 py-2" inputMode="decimal" placeholder="Cost ₦/bundle" value={cost} onChange={(e) => setCost(e.target.value)} />
+          <>
+            <label className="mb-1 block text-sm font-medium">Cost ₦ / bundle</label>
+            <input
+              className="mb-3 w-full rounded border px-3 py-2"
+              inputMode="decimal"
+              value={cost}
+              onChange={(e) => setCost(e.target.value)}
+              placeholder="Cost price"
+            />
+          </>
         ) : (
-          <select className="col-span-1 rounded border px-1 py-2 text-sm" value={reason} onChange={(e) => setReason(e.target.value)}>
-            {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
+          <>
+            <label className="mb-1 block text-sm font-medium">Reason</label>
+            <select className="mb-3 w-full rounded border px-3 py-2" value={reason} onChange={(e) => setReason(e.target.value)}>
+              {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </>
         )}
-        <button type="submit" className="col-span-1 rounded bg-brand text-white hover:bg-brand-light">
-          {mode === "in" ? "Receive" : "Remove"}
-        </button>
-        {msg && <p className="col-span-6 text-sm text-green-700">{msg}</p>}
-        {error && <p className="col-span-6 text-sm text-red-600">{error}</p>}
-      </form>
 
-      <div className="overflow-hidden rounded-xl bg-white shadow">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50 text-left text-gray-500">
-            <tr>
-              <th className="px-4 py-2">Product</th>
-              <th className="px-4 py-2 text-right">Cost</th>
-              <th className="px-4 py-2 text-right">On hand</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.map((p) => (
-              <tr key={p.id} className="border-t">
-                <td className="px-4 py-2 font-medium">{p.name}</td>
-                <td className="px-4 py-2 text-right text-gray-500">{formatNaira(p.cost_price_kobo)}</td>
-                <td className={"px-4 py-2 text-right " + (p.qty_on_hand <= p.low_stock_level ? "font-semibold text-red-600" : "")}>
-                  {p.qty_on_hand}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+        <label className="mb-1 block text-sm font-medium">Note <span className="font-normal text-gray-400">(optional)</span></label>
+        <textarea
+          className="mb-4 w-full rounded border px-3 py-2"
+          rows={2}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={mode === "in" ? "Supplier, invoice ref, etc." : "Anything the admin should know"}
+        />
+
+        {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded border px-4 py-2 text-sm">Cancel</button>
+          <button type="submit" disabled={busy} className="rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light disabled:opacity-60">
+            {busy ? "Saving…" : mode === "in" ? "Receive" : "Remove"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

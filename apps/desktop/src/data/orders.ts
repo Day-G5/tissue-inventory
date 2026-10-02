@@ -31,6 +31,8 @@ export interface RaiseOrderInput {
 export interface OrderWithItems {
   order: Order;
   items: (OrderItem & { name: string })[];
+  raisedByName: string | null;   // salesperson who raised the order
+  releasedByName: string | null; // admin who approved/released it (null until released)
 }
 
 /** Next order number for today, e.g. TMS-20261001-0003. */
@@ -104,22 +106,13 @@ export async function raiseOrder(
   }
 
   await writeAudit(db, user.id, "order.raise", "orders", order.order_no);
-  return { order, items };
+  return { order, items, raisedByName: user.full_name, releasedByName: null };
 }
 
-/**
- * Release stock for a pending order: decrement inventory, write 'sale' movements,
- * mark the order released, and queue everything for sync.
- */
-export async function releaseOrder(db: Database, user: SessionUser, orderId: string): Promise<Order> {
-  const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
-  const order = orders[0];
-  if (!order) throw new Error("Order not found.");
-  if (user.role !== "admin") throw new Error("Only an admin can release stock.");
-  if (order.status !== "pending") throw new Error(`Order is already ${order.status}.`);
-
+/** Items on an order whose quantity exceeds the stock currently on hand.
+ *  Returned as human-readable strings; empty when everything is in stock. */
+export async function orderShortfalls(db: Database, orderId: string): Promise<string[]> {
   const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);
-
   const shortfalls: string[] = [];
   for (const item of items) {
     const p = await db.select<{ name: string; qty_on_hand: number }[]>(
@@ -130,8 +123,33 @@ export async function releaseOrder(db: Database, user: SessionUser, orderId: str
       shortfalls.push(`${p[0]?.name ?? item.product_id} (have ${p[0]?.qty_on_hand ?? 0}, need ${item.qty})`);
     }
   }
-  if (shortfalls.length > 0) {
-    throw new Error(`Not enough stock to release: ${shortfalls.join("; ")}`);
+  return shortfalls;
+}
+
+/**
+ * Release stock for a pending order: decrement inventory, write 'sale' movements,
+ * mark the order released, and queue everything for sync. Stock short of the
+ * order is only a warning the caller must opt past with `allowShortfall`.
+ */
+export async function releaseOrder(
+  db: Database,
+  user: SessionUser,
+  orderId: string,
+  allowShortfall = false,
+): Promise<Order> {
+  const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
+  const order = orders[0];
+  if (!order) throw new Error("Order not found.");
+  if (user.role !== "admin") throw new Error("Only an admin can release stock.");
+  if (order.status !== "pending") throw new Error(`Order is already ${order.status}.`);
+
+  const items = await db.select<OrderItem[]>("SELECT * FROM order_items WHERE order_id = ?", [orderId]);
+
+  if (!allowShortfall) {
+    const shortfalls = await orderShortfalls(db, orderId);
+    if (shortfalls.length > 0) {
+      throw new Error(`Not enough stock to release: ${shortfalls.join("; ")}`);
+    }
   }
 
   const now = new Date().toISOString();
@@ -205,5 +223,15 @@ export async function getOrderWithItems(db: Database, orderId: string): Promise<
     "SELECT oi.*, p.name AS name FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ?",
     [orderId],
   );
-  return { order: orders[0], items };
+  const names = await db.select<{ raised: string | null; released: string | null }[]>(
+    "SELECT ru.full_name AS raised, lu.full_name AS released FROM orders o " +
+      "LEFT JOIN users ru ON ru.id = o.user_id LEFT JOIN users lu ON lu.id = o.released_by WHERE o.id = ?",
+    [orderId],
+  );
+  return {
+    order: orders[0],
+    items,
+    raisedByName: names[0]?.raised ?? null,
+    releasedByName: names[0]?.released ?? null,
+  };
 }

@@ -1,3 +1,4 @@
+import { errorText } from "../lib/err.js";
 import { useEffect, useState } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
@@ -20,7 +21,7 @@ export function MyReport({ db, user }: { db: Database; user: SessionUser }) {
       const [y, m, day] = d.split("-").map(Number);
       setData(await dailySales(db, new Date(y, m - 1, day), user.id));
     } catch (err) {
-      setError((err as Error).message);
+      setError(errorText(err));
     }
   }
   useEffect(() => { load(date); }, []);
@@ -35,11 +36,12 @@ export function MyReport({ db, user }: { db: Database; user: SessionUser }) {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
             <Stat label="Sales" value={String(data.count)} />
             <Stat label="Total taken" value={formatNaira(data.revenue_kobo, false)} />
             <Stat label="Cash" value={formatNaira(data.cash_kobo, false)} />
             <Stat label="Transfer" value={formatNaira(data.transfer_kobo, false)} />
+            <Stat label="POS" value={formatNaira(data.pos_kobo, false)} />
           </div>
 
           <div className="rounded-xl bg-white p-5 shadow">

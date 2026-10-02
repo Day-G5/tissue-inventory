@@ -55,11 +55,17 @@ async function applyMigrations(db: Database, onStep: StepFn): Promise<void> {
   }
 }
 
-/** Strip line comments and split a migration file into individual statements. */
+/** Strip `--` comments (whole-line AND inline) then split a migration file into
+ *  individual statements. Inline stripping matters because a stray ";" inside a
+ *  comment would otherwise split a statement mid-way. Migrations contain no
+ *  string literals with "--", so this is safe. */
 function splitStatements(sql: string): string[] {
   return sql
     .split("\n")
-    .filter((line) => !line.trim().startsWith("--"))
+    .map((line) => {
+      const i = line.indexOf("--");
+      return i >= 0 ? line.slice(0, i) : line;
+    })
     .join("\n")
     .split(";")
     .map((s) => s.trim())

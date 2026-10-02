@@ -1,3 +1,4 @@
+import { errorText } from "../lib/err.js";
 import { useEffect, useMemo, useState } from "react";
 import type { Database } from "../data/db.js";
 import { listProducts } from "../data/products.js";
@@ -9,7 +10,7 @@ export function Lookup({ db }: { db: Database }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listProducts(db).then(setProducts).catch((e) => setError((e as Error).message));
+    listProducts(db).then(setProducts).catch((e) => setError(errorText(e)));
   }, []);
 
   const shown = useMemo(() => {

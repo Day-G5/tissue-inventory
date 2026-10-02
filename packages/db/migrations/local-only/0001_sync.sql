@@ -3,9 +3,11 @@
 
 -- Outbox: append-only events waiting to be pushed to the cloud.
 -- `id` matches the source record's UUID so re-pushing is idempotent.
+-- entity is validated in app code (see SYNC_ENTITIES). No DB CHECK here, so
+-- adding a new entity type never breaks inserts.
 CREATE TABLE IF NOT EXISTS sync_outbox (
   id         TEXT PRIMARY KEY,
-  entity     TEXT NOT NULL CHECK (entity IN ('sale', 'sale_item', 'stock_movement', 'audit')),
+  entity     TEXT NOT NULL,
   payload    TEXT NOT NULL,
   created_at TEXT NOT NULL,
   attempts   INTEGER NOT NULL DEFAULT 0,
