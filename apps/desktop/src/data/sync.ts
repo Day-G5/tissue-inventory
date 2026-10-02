@@ -83,12 +83,28 @@ export interface PullResult {
   changed: number; // rows actually inserted/updated locally (drives UI refresh)
 }
 
+// How far BEFORE the last watermark to re-pull each cycle. Rows are timestamped
+// by the device that created them, but the watermark is the hub's clock, so a
+// laptop whose clock runs behind can stamp a row just before the watermark and
+// have it skipped forever. Re-pulling a window of recent rows (idempotent) makes
+// sync tolerant of clock skew up to this amount and of in-flight races. (The
+// shop's laptop clocks are known to differ; set generously. Re-pulling is cheap
+// because it only ever covers this window, not the whole history.)
+const PULL_OVERLAP_MS = 60 * 60 * 1000;
+
+function overlapSince(last: string): string {
+  const t = Date.parse(last);
+  if (Number.isNaN(t)) return "1970-01-01T00:00:00.000Z";
+  return new Date(Math.max(0, t - PULL_OVERLAP_MS)).toISOString();
+}
+
 /** Pull catalogue, staff and transactions since the last watermark. Each row is
  *  validated and applied on its own: a single malformed or FK-violating row is
  *  logged and skipped, never blocking the rest (stock must keep converging). */
 export async function pullOnce(db: Database): Promise<PullResult> {
   const { apiUrl, deviceToken } = await getSyncConfig(db);
-  const since = (await getState(db, "last_pull_at")) ?? "1970-01-01T00:00:00.000Z";
+  // Re-pull a window before the last watermark so clock skew can't drop a row.
+  const since = overlapSince((await getState(db, "last_pull_at")) ?? "1970-01-01T00:00:00.000Z");
 
   const res = await fetch(`${apiUrl}/sync/pull?since=${encodeURIComponent(since)}`, {
     headers: { Authorization: `Bearer ${deviceToken}` },

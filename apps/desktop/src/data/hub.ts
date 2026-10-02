@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Database } from "./db.js";
 import { isTauri } from "./db.js";
 import { getState, setState } from "./settings.js";
-import { DEFAULT_DEVICE_TOKEN } from "../config.js";
+import { DEFAULT_API_URL, DEFAULT_DEVICE_TOKEN } from "../config.js";
 
 export const HUB_PORT = 8787;
 
@@ -17,14 +17,24 @@ async function hubToken(db: Database): Promise<string> {
   return ((await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN).trim();
 }
 
+/** Where the hub bridges shop data to (and pulls cloud changes from). */
+export async function getCloudUrl(db: Database): Promise<string> {
+  return ((await getState(db, "cloud_url")) ?? DEFAULT_API_URL).trim().replace(/\/+$/, "");
+}
+export async function setCloudUrl(db: Database, url: string): Promise<void> {
+  await setState(db, "cloud_url", url.trim().replace(/\/+$/, ""));
+}
+
 /** Make this device the hub: start the embedded server, remember the choice so it
- *  auto-starts on the next launch, and point this device's own sync at it. */
+ *  auto-starts on the next launch, and point this device's OWN sync at the cloud
+ *  so it bridges the shop's LAN data up (and pulls cloud changes down). Shop
+ *  laptops keep pointing at this hub over the LAN; only the hub talks to cloud. */
 export async function enableHub(db: Database): Promise<string> {
   const url = await invoke<string>("hub_start", {
     port: HUB_PORT, dbPath: await localDbPath(db), token: await hubToken(db),
   });
   await setState(db, "is_hub", "1");
-  await setState(db, "api_url", `http://localhost:${HUB_PORT}`);
+  await setState(db, "api_url", await getCloudUrl(db));
   return url;
 }
 

@@ -5,6 +5,7 @@ import { getState, setState } from "../data/settings.js";
 import { lastSyncError, pendingCount, stuckReasons, requestSync } from "../data/sync.js";
 import {
   enableHub, disableHub, discoverHub, hubRunning as hubRunningCmd, lanIp, HUB_PORT,
+  getCloudUrl, setCloudUrl,
 } from "../data/hub.js";
 import { DEFAULT_API_URL, DEFAULT_DEVICE_TOKEN } from "../config.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
@@ -20,6 +21,7 @@ export function Settings({ db }: { db: Database }) {
   const [loaded, setLoaded] = useState(false);
   const [hubRunning, setHubRunning] = useState(false);
   const [hubUrl, setHubUrl] = useState("");
+  const [cloudUrl, setCloudUrlState] = useState("");
   const [hubBusy, setHubBusy] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [pending, setPending] = useState(0);
@@ -37,6 +39,7 @@ export function Settings({ db }: { db: Database }) {
     (async () => {
       setApiUrl((await getState(db, "api_url")) ?? DEFAULT_API_URL);
       setToken((await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN);
+      setCloudUrlState(await getCloudUrl(db));
       if (isTauri()) {
         setHubRunning(await hubRunningCmd());
         setHubUrl(`http://${await lanIp()}:${HUB_PORT}`);
@@ -56,13 +59,15 @@ export function Settings({ db }: { db: Database }) {
         setHubRunning(false);
         push("success", "Hub stopped on this device.");
       } else {
-        // Persist the device token first so the hub and clients share it.
+        // Persist the device token + cloud address first; the hub shares the
+        // token with clients and bridges shop data up to the cloud address.
         await setState(db, "device_token", token.trim());
+        await setCloudUrl(db, cloudUrl);
         const url = await enableHub(db);
         setHubUrl(url);
         setHubRunning(true);
-        setApiUrl(`http://localhost:${HUB_PORT}`);
-        push("success", `Hub running at ${url}. It will restart automatically on launch.`);
+        setApiUrl(await getCloudUrl(db));
+        push("success", `Hub running at ${url}. Bridging to the cloud; restarts automatically on launch.`);
       }
     } catch (e) {
       push("error", errorText(e));
@@ -140,6 +145,38 @@ export function Settings({ db }: { db: Database }) {
             <code className="rounded bg-gray-100 px-1 font-mono">{hubUrl}</code>
           </p>
         )}
+
+        <label className="mb-1 mt-4 block text-sm font-medium">Cloud address (the hub bridges shop data here)</label>
+        <div className="flex gap-2">
+          <input
+            className="w-full rounded border px-3 py-2 text-sm"
+            value={cloudUrl}
+            onChange={(e) => setCloudUrlState(e.target.value)}
+            placeholder="https://tissue-sync-worker…workers.dev"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={!loaded}
+          />
+          {hubRunning && (
+            <button
+              onClick={async () => {
+                try {
+                  await setCloudUrl(db, cloudUrl);
+                  await setState(db, "api_url", await getCloudUrl(db));
+                  setApiUrl(await getCloudUrl(db));
+                  requestSync();
+                  push("success", "Cloud address saved.");
+                } catch (e) { push("error", errorText(e)); }
+              }}
+              className="shrink-0 rounded border border-brand px-3 py-2 text-sm text-brand hover:bg-brand hover:text-white"
+            >
+              Save
+            </button>
+          )}
+        </div>
+        <p className="mt-1 text-xs text-gray-400">
+          Shop laptops sync to this hub over the LAN (fast, offline). Only the hub talks to the cloud — when the internet is up.
+        </p>
       </div>
 
       <p className="text-sm text-gray-500">
@@ -150,7 +187,7 @@ export function Settings({ db }: { db: Database }) {
 
       <div className="rounded-xl bg-white p-5 shadow">
         <div className="mb-1 flex items-center justify-between">
-          <label className="block text-sm font-medium">Hub address (API URL)</label>
+          <label className="block text-sm font-medium">This device syncs to</label>
           {isTauri() && (
             <button
               onClick={findHub}
@@ -163,14 +200,19 @@ export function Settings({ db }: { db: Database }) {
           )}
         </div>
         <input
-          className="mb-4 w-full rounded border px-3 py-2"
+          className="mb-1 w-full rounded border px-3 py-2"
           value={apiUrl}
           onChange={(e) => { setApiUrl(e.target.value); setTestResult(null); }}
           placeholder="http://192.168.1.50:8787"
           autoCapitalize="none"
           spellCheck={false}
-          disabled={!loaded}
+          disabled={!loaded || hubRunning}
         />
+        <p className="mb-4 text-xs text-gray-400">
+          {hubRunning
+            ? "Managed automatically — while this device is the hub it syncs to the cloud (set above)."
+            : "A shop laptop points here at the LAN hub. Use “Find hub on network”, or the hub laptop’s address."}
+        </p>
 
         <label className="mb-1 block text-sm font-medium">Device token</label>
         <input
