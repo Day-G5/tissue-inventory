@@ -6,9 +6,12 @@ import {
   PushRequestSchema,
   LoginRequestSchema,
   verifyPassword,
+  buildReport,
+  isValidReportId,
   type PushResponse,
   type PullResponse,
   type SyncEvent,
+  type QueryFn,
 } from "@tissue/shared";
 
 type Bindings = {
@@ -193,6 +196,24 @@ reports.get("/top-products", async (c) => {
     .all();
 
   return c.json({ from, to, products: rows.results ?? [] });
+});
+
+// Full report suite — mirrors the desktop Reports page. The report logic is
+// shared (@tissue/shared buildReport); here we just run it against D1 and return
+// the finished printable table so the dashboard stays a thin renderer.
+reports.get("/table/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!isValidReportId(id)) return c.json({ error: "unknown_report" }, 400);
+  const from = c.req.query("from") ?? "1970-01-01T00:00:00.000Z";
+  const to = c.req.query("to") ?? new Date().toISOString();
+  const query: QueryFn = async (sql, params = []) => {
+    const stmt = c.env.DB.prepare(sql);
+    const bound = params.length ? stmt.bind(...(params as unknown[])) : stmt;
+    const res = await bound.all();
+    return (res.results ?? []) as Record<string, unknown>[];
+  };
+  const table = await buildReport(query, id, { start: from, end: to });
+  return c.json(table);
 });
 
 // Daily stock-balance report.

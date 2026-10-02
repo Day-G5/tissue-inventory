@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { formatNaira } from "@tissue/shared";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  login, fetchSummary, fetchTopProducts, fetchStockBalance, dayRange,
-  type Summary, type TopProduct, type StockRow,
-} from "./api.js";
+  reportToHtml, rangeFromDates, todayStr, reportUsesRange,
+  REPORT_GROUPS, REPORT_LABELS, type ReportId, type ReportTable,
+} from "@tissue/shared";
+import { login, fetchReportTable } from "./api.js";
 
 const BUSINESS = "Timsur Farms";
 
@@ -52,38 +52,49 @@ function Login({ onLogin }: { onLogin: (token: string, name: string) => void }) 
   );
 }
 
-function todayInput(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 function Dashboard({ token, name, onLogout }: { token: string; name: string; onLogout: () => void }) {
-  const [date, setDate] = useState(todayInput());
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [top, setTop] = useState<TopProduct[]>([]);
-  const [stock, setStock] = useState<StockRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [reportId, setReportId] = useState<ReportId>("sales_summary");
+  const [from, setFrom] = useState(todayStr());
+  const [to, setTo] = useState(todayStr());
+  const [table, setTable] = useState<ReportTable | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  async function load(d: string) {
+  const usesRange = reportUsesRange(reportId);
+  const rangeLabel = from === to ? from : `${from} → ${to}`;
+  const range = useMemo(() => rangeFromDates(from, to), [from, to]);
+
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true); setError(null);
-    try {
-      const { from, to } = dayRange(d);
-      const [s, t, b] = await Promise.all([
-        fetchSummary(token, from, to),
-        fetchTopProducts(token, from, to, 5),
-        fetchStockBalance(token),
-      ]);
-      setSummary(s);
-      setTop(t.products);
-      setStock(b.products);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    fetchReportTable(token, reportId, range.start, range.end)
+      .then((t) => { if (!cancelled) setTable(t); })
+      .catch((e) => { if (!cancelled) setError((e as Error).message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [token, reportId, range]);
+
+  function quick(kind: "today" | "week" | "month" | "all") {
+    const now = new Date();
+    const t = todayStr();
+    if (kind === "today") { setFrom(t); setTo(t); return; }
+    if (kind === "all") { setFrom("2020-01-01"); setTo(t); return; }
+    if (kind === "month") { setFrom(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`); setTo(t); return; }
+    const day = (now.getDay() + 6) % 7;
+    const mon = new Date(now); mon.setDate(now.getDate() - day);
+    setFrom(`${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, "0")}-${String(mon.getDate()).padStart(2, "0")}`);
+    setTo(t);
   }
-  useEffect(() => { load(date); /* eslint-disable-next-line */ }, []);
+
+  function doPrint() {
+    if (!table) return;
+    const html = reportToHtml(BUSINESS, REPORT_LABELS[reportId], `${BUSINESS} · ${usesRange ? rangeLabel : "snapshot"}`, table);
+    const w = window.open("", "_blank", "width=900,height=700");
+    if (!w) return;
+    w.document.open(); w.document.write(html); w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 300);
+  }
 
   return (
     <div className="mx-auto max-w-5xl p-6">
@@ -95,74 +106,75 @@ function Dashboard({ token, name, onLogout }: { token: string; name: string; onL
         <button onClick={onLogout} className="text-sm text-brand underline">Sign out</button>
       </header>
 
-      <div className="mb-6 flex items-center gap-3">
-        <label className="text-sm font-medium">Date</label>
-        <input type="date" className="rounded border px-3 py-1.5" value={date} onChange={(e) => { setDate(e.target.value); load(e.target.value); }} />
-        {loading && <span className="text-sm text-gray-400">Loading…</span>}
+      {/* Controls */}
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl bg-white p-4 shadow">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-gray-600">Report</span>
+          <select className="rounded border px-3 py-2" value={reportId} onChange={(e) => setReportId(e.target.value as ReportId)}>
+            {REPORT_GROUPS.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.items.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-gray-600">From</span>
+          <input type="date" className="rounded border px-3 py-2 disabled:bg-gray-100 disabled:text-gray-400" value={from} max={to} disabled={!usesRange} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-gray-600">To</span>
+          <input type="date" className="rounded border px-3 py-2 disabled:bg-gray-100 disabled:text-gray-400" value={to} min={from} max={todayStr()} disabled={!usesRange} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        <div className="flex gap-1">
+          {([["today", "Today"], ["week", "This week"], ["month", "This month"], ["all", "All"]] as const).map(([k, lbl]) => (
+            <button key={k} onClick={() => quick(k)} disabled={!usesRange} className="rounded border px-2 py-2 text-xs hover:bg-gray-50 disabled:opacity-40">{lbl}</button>
+          ))}
+        </div>
+        <button onClick={doPrint} disabled={!table} className="ml-auto rounded bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-light disabled:opacity-50">
+          Print
+        </button>
       </div>
 
+      {!usesRange && <p className="-mt-2 mb-2 text-xs text-gray-400">This report is a live snapshot — the date range doesn&apos;t apply.</p>}
       {error && <p className="mb-4 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
-      {summary && (
-        <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Stat label="Sales (day)" value={String(summary.sales_count)} />
-          <Stat label="Revenue incl. VAT" value={formatNaira(summary.revenue_kobo, false)} />
-          <Stat label="VAT (7.5%)" value={formatNaira(summary.vat_kobo, false)} />
-          <Stat label="Low-stock items" value={String(summary.low_stock_count)} accent={summary.low_stock_count > 0} />
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Top products (day)">
-          <table className="w-full text-sm">
-            <thead className="text-left text-gray-500"><tr><th className="py-1">Product</th><th className="py-1 text-right">Qty</th><th className="py-1 text-right">Revenue</th></tr></thead>
-            <tbody>
-              {top.map((p) => (
-                <tr key={p.id} className="border-t">
-                  <td className="py-2">{p.name}</td>
-                  <td className="py-2 text-right">{p.qty_sold}</td>
-                  <td className="py-2 text-right font-medium">{formatNaira(p.revenue_kobo)}</td>
-                </tr>
-              ))}
-              {top.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-gray-400">No sales on this day.</td></tr>}
-            </tbody>
-          </table>
-        </Card>
-
-        <Card title="Stock balance">
-          <table className="w-full text-sm">
-            <thead className="text-left text-gray-500"><tr><th className="py-1">Product</th><th className="py-1 text-right">On hand</th><th className="py-1 text-right">Price</th></tr></thead>
-            <tbody>
-              {stock.map((p) => (
-                <tr key={p.id} className="border-t">
-                  <td className="py-2">{p.name}</td>
-                  <td className={"py-2 text-right " + (p.qty_on_hand <= p.low_stock_level ? "font-semibold text-red-600" : "")}>{p.qty_on_hand}</td>
-                  <td className="py-2 text-right text-gray-500">{formatNaira(p.sell_price_kobo)}</td>
-                </tr>
-              ))}
-              {stock.length === 0 && <tr><td colSpan={3} className="py-6 text-center text-gray-400">No products yet.</td></tr>}
-            </tbody>
-          </table>
-        </Card>
+      <div className="overflow-hidden rounded-xl bg-white shadow">
+        <div className="border-b px-4 py-3 font-semibold text-brand-light">{REPORT_LABELS[reportId]}{usesRange ? ` · ${rangeLabel}` : ""}</div>
+        {loading ? <p className="px-4 py-10 text-center text-gray-400">Loading…</p> : table ? <ReportView table={table} /> : null}
       </div>
     </div>
   );
 }
 
-function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+function ReportView({ table }: { table: ReportTable }) {
   return (
-    <div className="rounded-xl bg-white p-5 shadow">
-      <div className="text-sm text-gray-500">{label}</div>
-      <div className={"mt-1 text-2xl font-bold " + (accent ? "text-red-600" : "text-brand")}>{value}</div>
-    </div>
-  );
-}
-
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rounded-xl bg-white p-5 shadow">
-      <h3 className="mb-3 font-semibold text-brand-light">{title}</h3>
-      {children}
+    <div className="overflow-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-gray-50 text-left text-gray-500">
+          <tr>{table.columns.map((c, i) => <th key={i} className={"px-4 py-2 " + (c.right ? "text-right" : "")}>{c.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row, ri) => (
+            <tr key={ri} className="border-t">
+              {row.map((cell, ci) => (
+                <td key={ci} className={"px-4 py-2 " + (table.columns[ci]?.right ? "text-right tabular-nums" : "") + (cell === "LOW" ? " font-semibold text-red-600" : "")}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+          {table.rows.length === 0 && (
+            <tr><td colSpan={table.columns.length} className="px-4 py-10 text-center text-gray-400">{table.note ?? "No data for this range."}</td></tr>
+          )}
+        </tbody>
+        {table.footer && (
+          <tfoot>
+            <tr className="border-t-2 border-gray-300 font-semibold">
+              {table.footer.map((cell, i) => <td key={i} className={"px-4 py-2 " + (table.columns[i]?.right ? "text-right tabular-nums" : "")}>{cell}</td>)}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {table.rows.length > 0 && table.note && <p className="px-4 py-3 text-xs text-gray-400">{table.note}</p>}
     </div>
   );
 }
