@@ -43,3 +43,6 @@ npm-debug.log*
 
 # Demo/deploy credentials (never commit)
 /DEMO-CREDENTIALS.txt
+
+# Generated cloud seed (contains a hash; regenerate with scripts/seed-cloud.mjs)
+services/sync-worker/scripts/seed-cloud.sql

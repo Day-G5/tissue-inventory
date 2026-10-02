@@ -3,7 +3,8 @@ import { CATALOGUE } from "./catalogue.js";
 import { getState, setState } from "./settings.js";
 import {
   hashPassword,
-  uuidv7,
+  seedUserId,
+  seedProductId,
   nairaToKobo,
   DEFAULT_LOCATION_ID,
   DEFAULT_VAT_BPS,
@@ -65,7 +66,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
   const users: User[] = [];
   for (const u of SEED_USERS) {
     users.push({
-      id: uuidv7(),
+      id: seedUserId(u.username),
       location_id: DEFAULT_LOCATION_ID,
       full_name: u.full_name,
       username: u.username,
@@ -80,7 +81,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
   // --- Products (from the real catalogue; opening stock 0) ---
   onStep(`Loading catalogue (${CATALOGUE.length} products)…`);
   const products: Product[] = CATALOGUE.map((item) => ({
-    id: uuidv7(),
+    id: seedProductId(item.supplier, item.name),
     location_id: DEFAULT_LOCATION_ID,
     name: item.name,
     category: item.category || null,

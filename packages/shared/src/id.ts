@@ -30,3 +30,27 @@ export function uuidv7(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Deterministic IDs for SEEDED data (default staff + the fixed catalogue).
+// Every install and the cloud seed derive the SAME id from a stable key, so
+// admin-owned rows line up across devices and sync upserts stay idempotent.
+// (Transactions still use random uuidv7 — they're created, not seeded.)
+// ---------------------------------------------------------------------------
+function slug(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Stable id for a seeded user, from its (unique) username. */
+export function seedUserId(username: string): string {
+  return `usr-${slug(username)}`;
+}
+
+/** Stable id for a seeded catalogue product, from brand + name (unique together). */
+export function seedProductId(brand: string | null | undefined, name: string): string {
+  return `prd-${slug(`${brand ?? ""}-${name}`)}`;
+}
