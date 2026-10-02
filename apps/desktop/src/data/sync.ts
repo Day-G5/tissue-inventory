@@ -8,6 +8,9 @@ import {
   type SyncEvent,
   type Product,
   type User,
+  type Order,
+  type OrderItem,
+  type StockMovement,
 } from "@tissue/shared";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
@@ -60,9 +63,48 @@ export async function pullOnce(db: Database): Promise<void> {
   if (!res.ok) throw new Error(`pull failed: ${res.status}`);
 
   const data = PullResponseSchema.parse(await res.json());
+  // Order matters for FKs: users/products before the rows that reference them.
   for (const u of data.users) await upsertUser(db, u);
   for (const p of data.products) await upsertProduct(db, p);
+  for (const o of data.orders) await upsertOrder(db, o);
+  for (const it of data.order_items) await insertOrderItem(db, it);
+  for (const m of data.stock_movements) await applyPulledMovement(db, m);
   await setState(db, "last_pull_at", data.server_time);
+}
+
+// Orders: last-write-wins on updated_at (status flows pending -> released/cancelled).
+async function upsertOrder(db: Database, o: Order): Promise<void> {
+  await db.execute(
+    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
+      "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
+      "released_by=excluded.released_by, updated_at=excluded.updated_at " +
+      "WHERE excluded.updated_at > orders.updated_at",
+    [o.id, o.location_id, o.order_no, o.customer_name ?? null, o.user_id, o.status, o.subtotal_ex_vat_kobo, o.vat_kobo, o.total_kobo, o.payment_method ?? null, o.note ?? null, o.created_at, o.released_at ?? null, o.released_by ?? null, o.updated_at ?? ""],
+  );
+}
+
+// Order items are immutable; insert-or-ignore is idempotent.
+async function insertOrderItem(db: Database, it: OrderItem): Promise<void> {
+  await db.execute(
+    "INSERT OR IGNORE INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
+    [it.id, it.order_id, it.product_id, it.qty, it.unit_price_kobo, it.line_total_kobo],
+  );
+}
+
+// Movements are append-only. qty_on_hand is the running sum of movements, each
+// applied exactly once: only bump qty when the movement row is newly inserted
+// (locally-made movements already exist, so they are not double-counted).
+async function applyPulledMovement(db: Database, m: StockMovement): Promise<void> {
+  const res = await db.execute(
+    "INSERT OR IGNORE INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [m.id, m.location_id, m.product_id, m.type, m.qty_delta, m.unit_cost_kobo ?? null, m.reason ?? null, m.order_id ?? null, m.user_id, m.created_at],
+  );
+  if ((res.rowsAffected ?? 0) > 0) {
+    await db.execute("UPDATE products SET qty_on_hand = qty_on_hand + ? WHERE id = ?", [m.qty_delta, m.product_id]);
+  }
 }
 
 // Catalogue rows: last-write-wins on updated_at. qty_on_hand stays local.

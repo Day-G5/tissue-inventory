@@ -64,6 +64,9 @@ export const OrderSchema = z.object({
   created_at: ts,
   released_at: ts.nullable().optional(),
   released_by: id.nullable().optional(),
+  // Bumped on raise/release/cancel; drives last-write-wins across devices.
+  // Empty string tolerated for rows created before this column existed.
+  updated_at: z.string().default(""),
 });
 export type Order = z.infer<typeof OrderSchema>;
 

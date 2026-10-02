@@ -76,15 +76,16 @@ export async function raiseOrder(
     created_at: now,
     released_at: null,
     released_by: null,
+    updated_at: now,
   };
 
   await db.execute(
-    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
       order.id, order.location_id, order.order_no, order.customer_name, order.user_id, order.status,
       order.subtotal_ex_vat_kobo, order.vat_kobo, order.total_kobo,
-      order.payment_method, order.note, order.created_at, null, null,
+      order.payment_method, order.note, order.created_at, null, null, order.updated_at,
     ],
   );
 
@@ -102,9 +103,13 @@ export async function raiseOrder(
       "INSERT INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?, ?, ?, ?, ?, ?)",
       [item.id, item.order_id, item.product_id, item.qty, item.unit_price_kobo, item.line_total_kobo],
     );
+    await enqueue(db, "order_item", item);
     items.push({ ...item, name: line.name });
   }
 
+  // Full-mirror: pending orders replicate so an admin on another device can
+  // approve them. (Stock still only moves at release.)
+  await enqueue(db, "order", order);
   await writeAudit(db, user.id, "order.raise", "orders", order.order_no);
   return { order, items, raisedByName: user.full_name, releasedByName: null };
 }
@@ -180,10 +185,10 @@ export async function releaseOrder(
     await enqueue(db, "stock_movement", movement);
   }
 
-  const released: Order = { ...order, status: "released", released_at: now, released_by: user.id };
+  const released: Order = { ...order, status: "released", released_at: now, released_by: user.id, updated_at: now };
   await db.execute(
-    "UPDATE orders SET status = 'released', released_at = ?, released_by = ? WHERE id = ?",
-    [now, user.id, order.id],
+    "UPDATE orders SET status = 'released', released_at = ?, released_by = ?, updated_at = ? WHERE id = ?",
+    [now, user.id, now, order.id],
   );
   await enqueue(db, "order", released);
   await writeAudit(db, user.id, "order.release", "orders", order.order_no);
@@ -192,11 +197,15 @@ export async function releaseOrder(
 }
 
 export async function cancelOrder(db: Database, user: SessionUser, orderId: string): Promise<void> {
-  const orders = await db.select<Order[]>("SELECT status, order_no FROM orders WHERE id = ?", [orderId]);
-  if (!orders[0]) throw new Error("Order not found.");
-  if (orders[0].status !== "pending") throw new Error("Only pending orders can be cancelled.");
-  await db.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", [orderId]);
-  await writeAudit(db, user.id, "order.cancel", "orders", orders[0].order_no);
+  const orders = await db.select<Order[]>("SELECT * FROM orders WHERE id = ?", [orderId]);
+  const order = orders[0];
+  if (!order) throw new Error("Order not found.");
+  if (order.status !== "pending") throw new Error("Only pending orders can be cancelled.");
+  const now = new Date().toISOString();
+  const cancelled: Order = { ...order, status: "cancelled", updated_at: now };
+  await db.execute("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?", [now, orderId]);
+  await enqueue(db, "order", cancelled);
+  await writeAudit(db, user.id, "order.cancel", "orders", order.order_no);
 }
 
 /** Orders raised today (any status), newest first. Pass userId to scope to one

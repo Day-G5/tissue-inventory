@@ -12,15 +12,17 @@ import { MyReport } from "./screens/MyReport.js";
 import { Products } from "./screens/Products.js";
 import { Reports } from "./screens/Reports.js";
 import { Staff } from "./screens/Staff.js";
+import { Settings } from "./screens/Settings.js";
 import { BUSINESS_NAME } from "./config.js";
 
-type Tab = "sell" | "stock" | "lookup" | "myreport" | "products" | "reports" | "staff";
+type Tab = "sell" | "stock" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
 const ADMIN_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
   { id: "stock", label: "Stock" },
   { id: "products", label: "Products" },
   { id: "reports", label: "Reports" },
   { id: "staff", label: "Staff" },
+  { id: "settings", label: "Sync" },
 ];
 const SALES_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
@@ -123,6 +125,7 @@ export function App() {
         {activeTab === "products" && <Products db={db} />}
         {activeTab === "reports" && <Reports db={db} />}
         {activeTab === "staff" && <Staff db={db} user={user} />}
+        {activeTab === "settings" && <Settings db={db} />}
       </main>
     </div>
   );

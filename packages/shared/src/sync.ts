@@ -37,6 +37,10 @@ export type PushResponse = z.infer<typeof PushResponseSchema>;
 export const PullResponseSchema = z.object({
   products: z.array(ProductSchema),
   users: z.array(UserSchema),
+  // Full-mirror: transactions replicate down too, so every device converges.
+  orders: z.array(OrderSchema).default([]),
+  order_items: z.array(OrderItemSchema).default([]),
+  stock_movements: z.array(StockMovementSchema).default([]),
   server_time: z.string(),
 });
 export type PullResponse = z.infer<typeof PullResponseSchema>;

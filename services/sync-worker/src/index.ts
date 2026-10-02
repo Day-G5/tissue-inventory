@@ -109,9 +109,26 @@ sync.get("/pull", async (c) => {
     .bind(since)
     .all();
 
+  // Full-mirror: transactions replicate down too. Orders by updated_at (mutable
+  // status), their items alongside, movements by created_at (append-only).
+  const orders = await c.env.DB.prepare(
+    "SELECT * FROM orders WHERE updated_at > ? ORDER BY updated_at",
+  ).bind(since).all();
+
+  const orderItems = await c.env.DB.prepare(
+    "SELECT oi.* FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.updated_at > ?",
+  ).bind(since).all();
+
+  const movements = await c.env.DB.prepare(
+    "SELECT * FROM stock_movements WHERE created_at > ? ORDER BY created_at",
+  ).bind(since).all();
+
   const res: PullResponse = {
     products: (products.results ?? []) as PullResponse["products"],
     users: (users.results ?? []) as PullResponse["users"],
+    orders: (orders.results ?? []) as PullResponse["orders"],
+    order_items: (orderItems.results ?? []) as PullResponse["order_items"],
+    stock_movements: (movements.results ?? []) as PullResponse["stock_movements"],
     server_time: new Date().toISOString(),
   };
   return c.json(res);
@@ -225,11 +242,15 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT OR IGNORE INTO orders " +
-            "(id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO orders " +
+            "(id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
+            "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
+            "released_by=excluded.released_by, updated_at=excluded.updated_at " +
+            "WHERE excluded.updated_at > orders.updated_at",
         )
-        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null);
+        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null, d.updated_at ?? "");
       break;
     }
     case "order_item": {
