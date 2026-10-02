@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import type { Database } from "../data/db.js";
+import { isTauri } from "../data/db.js";
 import { getState, setState } from "../data/settings.js";
 import { DEFAULT_API_URL, DEFAULT_DEVICE_TOKEN } from "../config.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { errorText } from "../lib/err.js";
+
+const HUB_PORT = 8787;
 
 export function Settings({ db }: { db: Database }) {
   const [apiUrl, setApiUrl] = useState("");
@@ -11,15 +15,42 @@ export function Settings({ db }: { db: Database }) {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [hubRunning, setHubRunning] = useState(false);
+  const [hubUrl, setHubUrl] = useState("");
+  const [hubBusy, setHubBusy] = useState(false);
   const { toasts, push, dismiss } = useToasts();
 
   useEffect(() => {
     (async () => {
       setApiUrl((await getState(db, "api_url")) ?? DEFAULT_API_URL);
       setToken((await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN);
+      if (isTauri()) {
+        setHubRunning(await invoke<boolean>("hub_running"));
+        setHubUrl(`http://${await invoke<string>("lan_ip")}:${HUB_PORT}`);
+      }
       setLoaded(true);
     })().catch((e) => push("error", errorText(e)));
   }, []);
+
+  async function toggleHub() {
+    setHubBusy(true);
+    try {
+      if (hubRunning) {
+        await invoke("hub_stop");
+        setHubRunning(false);
+        push("success", "Hub stopped on this device.");
+      } else {
+        const url = await invoke<string>("hub_start", { port: HUB_PORT });
+        setHubUrl(url);
+        setHubRunning(true);
+        push("success", `Hub running at ${url}`);
+      }
+    } catch (e) {
+      push("error", errorText(e));
+    } finally {
+      setHubBusy(false);
+    }
+  }
 
   const cleanUrl = apiUrl.trim().replace(/\/+$/, "");
 
@@ -48,6 +79,32 @@ export function Settings({ db }: { db: Database }) {
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <h2 className="text-xl font-bold text-brand">Sync settings</h2>
+
+      {/* This device as the LAN hub */}
+      <div className="rounded-xl border border-brand/30 bg-brand/5 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-medium text-brand">This device as the hub</p>
+            <p className="text-sm text-gray-500">
+              Run the shop&apos;s sync hub here (the always-on laptop). Other devices point at this address.
+            </p>
+          </div>
+          <button
+            onClick={toggleHub}
+            disabled={hubBusy || !loaded}
+            className={"rounded px-4 py-2 text-sm font-medium text-white disabled:opacity-50 " + (hubRunning ? "bg-red-600 hover:bg-red-700" : "bg-brand hover:bg-brand-light")}
+          >
+            {hubBusy ? "…" : hubRunning ? "Stop hub" : "Start hub on this device"}
+          </button>
+        </div>
+        {hubRunning && (
+          <p className="mt-3 rounded bg-white p-2 text-sm">
+            Hub running. On the other devices, set the hub address to{" "}
+            <code className="rounded bg-gray-100 px-1 font-mono">{hubUrl}</code>
+          </p>
+        )}
+      </div>
+
       <p className="text-sm text-gray-500">
         Point this laptop at the sync hub. On the shop network, use the always-on laptop&apos;s
         address, e.g. <code className="rounded bg-gray-100 px-1">http://192.168.1.50:8787</code>.
