@@ -149,7 +149,7 @@ async function buildReport(db: Database, id: ReportId, r: Range): Promise<Report
           return [x.name, String(x.qty), naira(x.revenue), naira(x.cost), naira(profit), pct(profit, x.revenue)];
         }),
         footer: ["Total", "", naira(totRev), naira(totCost), naira(totProfit), pct(totProfit, totRev)],
-        note: "Profit uses each product's latest recorded cost (from stock-in), not strict FIFO.",
+        note: "Cost is the weighted-average purchase cost locked onto each sale when it was approved, so these profits don't change when you rebuy at a new price.",
       };
     }
     case "modified_prices": {
@@ -165,12 +165,14 @@ async function buildReport(db: Database, id: ReportId, r: Range): Promise<Report
     }
     case "stock_balance": {
       const rows = await stockBalance(db);
-      const totCost = rows.reduce((a, p) => a + p.qty_on_hand * p.cost_price_kobo, 0);
+      const totAvg = rows.reduce((a, p) => a + p.qty_on_hand * p.avg_cost_kobo, 0);
+      const totLast = rows.reduce((a, p) => a + p.qty_on_hand * p.cost_price_kobo, 0);
       const totSell = rows.reduce((a, p) => a + p.qty_on_hand * p.sell_price_kobo, 0);
       return {
-        columns: [{ label: "Product" }, { label: "Category" }, { label: "On hand", right: true }, { label: "Cost value", right: true }, { label: "Sell value ex-VAT", right: true }, { label: "Status" }],
-        rows: rows.map((p) => [p.name, p.category ?? "—", String(p.qty_on_hand), naira(p.qty_on_hand * p.cost_price_kobo), naira(p.qty_on_hand * p.sell_price_kobo), p.low ? "LOW" : ""]),
-        footer: ["Total", "", "", naira(totCost), naira(totSell), ""],
+        columns: [{ label: "Product" }, { label: "On hand", right: true }, { label: "Value @ avg cost", right: true }, { label: "Value @ last cost", right: true }, { label: "Sell value ex-VAT", right: true }, { label: "Status" }],
+        rows: rows.map((p) => [p.name, String(p.qty_on_hand), naira(p.qty_on_hand * p.avg_cost_kobo), naira(p.qty_on_hand * p.cost_price_kobo), naira(p.qty_on_hand * p.sell_price_kobo), p.low ? "LOW" : ""]),
+        footer: ["Total", "", naira(totAvg), naira(totLast), naira(totSell), ""],
+        note: "Value @ avg cost is your book value (weighted-average purchase price); value @ last cost is the replacement value at today's price.",
       };
     }
     case "low_stock": {

@@ -44,14 +44,26 @@ export async function dailySales(db: Database, date: Date, userId?: string): Pro
 
 export interface StockBalanceRow extends Product {
   low: boolean;
+  avg_cost_kobo: number; // weighted-average purchase cost (book value basis)
 }
 
-/** Daily stock-balance report: current quantity on hand per active product. */
+/** Daily stock-balance report: quantity on hand per active product, with both
+ *  the weighted-average purchase cost (book value) and the latest/current cost
+ *  (replacement value) available for valuation. */
 export async function stockBalance(db: Database): Promise<StockBalanceRow[]> {
-  const products = await db.select<Product[]>(
-    "SELECT * FROM products WHERE active = 1 ORDER BY name",
+  const products = await db.select<(Product & { avg_cost_raw: number | null })[]>(
+    `SELECT p.*,
+            (SELECT SUM(m.qty_delta * m.unit_cost_kobo) * 1.0 / NULLIF(SUM(m.qty_delta), 0)
+             FROM stock_movements m
+             WHERE m.product_id = p.id AND m.type = 'in' AND m.unit_cost_kobo IS NOT NULL) AS avg_cost_raw
+     FROM products p WHERE p.active = 1 ORDER BY p.name`,
   );
-  return products.map((p) => ({ ...p, low: p.qty_on_hand <= p.low_stock_level }));
+  return products.map(({ avg_cost_raw, ...p }) => ({
+    ...p,
+    low: p.qty_on_hand <= p.low_stock_level,
+    // Fall back to the current cost price when there's no costed purchase history.
+    avg_cost_kobo: avg_cost_raw != null ? Math.round(avg_cost_raw) : p.cost_price_kobo,
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -160,15 +172,36 @@ export async function staffProduct(db: Database, r: Range): Promise<StaffProduct
 }
 
 export interface ProfitRow { id: string; name: string; qty: number; revenue: number; cost: number }
+// Revenue comes from the order lines; cost of goods sold comes from the cost
+// LOCKED onto each sale movement at release (weighted-average purchase cost at
+// the time of sale). Older sales made before cost-locking shipped have no
+// snapshot, so they fall back to the product's current cost price.
 export async function profitMargin(db: Database, r: Range): Promise<ProfitRow[]> {
   return db.select<ProfitRow[]>(
-    `SELECT p.id, p.name, COALESCE(SUM(oi.qty),0) AS qty,
-            COALESCE(SUM(oi.line_total_kobo),0) AS revenue,
-            COALESCE(SUM(oi.qty * p.cost_price_kobo),0) AS cost
-     FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
-     WHERE o.${SALES}
-     GROUP BY p.id ORDER BY (COALESCE(SUM(oi.line_total_kobo),0) - COALESCE(SUM(oi.qty * p.cost_price_kobo),0)) DESC`,
-    [r.start, r.end],
+    `WITH rev AS (
+       SELECT oi.product_id AS pid,
+              SUM(oi.qty) AS qty,
+              SUM(oi.line_total_kobo) AS revenue
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE o.${SALES}
+       GROUP BY oi.product_id
+     ),
+     cogs AS (
+       SELECT m.product_id AS pid,
+              SUM(-m.qty_delta * COALESCE(m.unit_cost_kobo, p.cost_price_kobo)) AS cost
+       FROM stock_movements m
+       JOIN orders o ON o.id = m.order_id
+       JOIN products p ON p.id = m.product_id
+       WHERE m.type = 'sale' AND o.${SALES}
+       GROUP BY m.product_id
+     )
+     SELECT p.id, p.name,
+            rev.qty AS qty, rev.revenue AS revenue,
+            COALESCE(cogs.cost, 0) AS cost
+     FROM rev JOIN products p ON p.id = rev.pid
+     LEFT JOIN cogs ON cogs.pid = rev.pid
+     ORDER BY (rev.revenue - COALESCE(cogs.cost, 0)) DESC`,
+    [r.start, r.end, r.start, r.end],
   );
 }
 

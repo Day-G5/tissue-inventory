@@ -3,6 +3,7 @@ import type { SessionUser } from "./auth.js";
 import { enqueue } from "./outbox.js";
 import { writeAudit } from "./audit.js";
 import { nextUpdatedAt } from "../lib/time.js";
+import { avgPurchaseCost } from "./costing.js";
 import {
   uuidv7,
   DEFAULT_LOCATION_ID,
@@ -164,13 +165,16 @@ export async function releaseOrder(
   const updatedAt = nextUpdatedAt(order.updated_at);
 
   for (const item of items) {
+    // Lock in the cost of goods sold: the weighted-average purchase cost at this
+    // moment. Stored on the sale so profit never shifts when prices change later.
+    const cogs = await avgPurchaseCost(db, item.product_id, now);
     const movement: StockMovement = {
       id: uuidv7(),
       location_id: DEFAULT_LOCATION_ID,
       product_id: item.product_id,
       type: "sale",
       qty_delta: -item.qty,
-      unit_cost_kobo: null,
+      unit_cost_kobo: cogs,
       reason: null,
       order_id: order.id,
       user_id: user.id,
@@ -179,7 +183,7 @@ export async function releaseOrder(
     await db.execute(
       "INSERT INTO stock_movements (id, location_id, product_id, type, qty_delta, unit_cost_kobo, reason, order_id, user_id, created_at) " +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [movement.id, movement.location_id, movement.product_id, movement.type, movement.qty_delta, null, null, movement.order_id, movement.user_id, movement.created_at],
+      [movement.id, movement.location_id, movement.product_id, movement.type, movement.qty_delta, cogs, null, movement.order_id, movement.user_id, movement.created_at],
     );
     await db.execute("UPDATE products SET qty_on_hand = qty_on_hand + ? WHERE id = ?", [
       movement.qty_delta,

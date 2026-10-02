@@ -1,6 +1,6 @@
 [package]
 name = "tissue-desktop"
-version = "0.1.15"
+version = "0.1.16"
 description = "Tissue Inventory — shop desktop app"
 edition = "2021"
 rust-version = "1.77"
