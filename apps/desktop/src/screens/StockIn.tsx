@@ -7,6 +7,7 @@ import {
   receiveStock, removeStock, recentStockActivity, type StockActivityRow,
 } from "../data/stock.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
+import { requestSync } from "../data/sync.js";
 import { formatNaira, koboToNaira, nairaToKobo, type Product } from "@tissue/shared";
 
 const REASONS = ["Damage", "Return to supplier", "Internal use", "Correction", "Other"];
@@ -88,6 +89,7 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
     push("success", message);
     setOverlay(null);
     reload().catch((e) => setError(errorText(e)));
+    requestSync();
   }
 
   return (

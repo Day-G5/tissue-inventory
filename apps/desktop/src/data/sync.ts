@@ -136,19 +136,33 @@ export async function pendingCount(db: Database): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+// Lets UI actions ask for an immediate sync (e.g. right after raising or
+// approving an order), instead of waiting for the next interval tick.
+let kick: (() => void) | null = null;
+
+/** Trigger an immediate sync cycle, if the loop is running. Safe to call often. */
+export function requestSync(): void {
+  kick?.();
+}
+
 /**
- * Start the background sync loop: sync now, then on an interval and whenever the
- * connection returns. Returns a stop() function.
+ * Start the background sync loop: sync now, then on a short interval, whenever
+ * the connection returns, and on demand (requestSync). Cycles are single-flight
+ * and coalesced so overlapping requests don't pile up. Returns a stop().
  */
 export function startSync(db: Database, onStatus: (s: SyncStatus, pending: number) => void): () => void {
   let stopped = false;
+  let inFlight = false;
+  let queued = false;
 
   async function cycle() {
     if (stopped) return;
+    if (inFlight) { queued = true; return; } // coalesce concurrent requests
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       onStatus("offline", await pendingCount(db).catch(() => 0));
       return;
     }
+    inFlight = true;
     try {
       onStatus("syncing", await pendingCount(db));
       await pushOnce(db);
@@ -156,9 +170,13 @@ export function startSync(db: Database, onStatus: (s: SyncStatus, pending: numbe
       onStatus("synced", await pendingCount(db));
     } catch {
       onStatus("error", await pendingCount(db).catch(() => 0));
+    } finally {
+      inFlight = false;
+      if (queued && !stopped) { queued = false; void cycle(); }
     }
   }
 
+  kick = () => void cycle();
   void cycle();
   const timer = setInterval(() => void cycle(), SYNC_INTERVAL_MS);
   const onOnline = () => void cycle();
@@ -166,6 +184,7 @@ export function startSync(db: Database, onStatus: (s: SyncStatus, pending: numbe
 
   return () => {
     stopped = true;
+    kick = null;
     clearInterval(timer);
     if (typeof window !== "undefined") window.removeEventListener("online", onOnline);
   };

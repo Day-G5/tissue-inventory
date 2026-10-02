@@ -8,6 +8,7 @@ import {
 } from "../data/orders.js";
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
+import { requestSync } from "../data/sync.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { errorText } from "../lib/err.js";
 import {
@@ -175,6 +176,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       setCart([]); setCustomer(""); setPayment(""); setNote("");
       push("success", `Order ${order.order_no} raised for approval.`);
       await reload();
+      requestSync();
     } catch (err) {
       setError(errorText(err));
       push("error", errorText(err));
@@ -204,6 +206,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, full.raisedByName ?? user.full_name, full.releasedByName ?? user.full_name));
       push("success", `Order ${released.order_no} released — stock updated.`);
       await reload();
+      requestSync();
     } catch (err) {
       setReleaseWarn(null);
       setError(errorText(err));
@@ -222,6 +225,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       await cancelOrder(db, user, orderId);
       push("success", "Order cancelled.");
       await reload();
+      requestSync();
     } catch (err) {
       setError(errorText(err));
       push("error", errorText(err));
