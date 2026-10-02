@@ -260,7 +260,8 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
             "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
             "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
             "released_by=excluded.released_by, updated_at=excluded.updated_at " +
-            "WHERE excluded.updated_at > orders.updated_at",
+            "WHERE (orders.status = 'pending' AND excluded.status <> 'pending') " +
+            "OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
         )
         .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null, d.updated_at ?? "");
       break;

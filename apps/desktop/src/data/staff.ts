@@ -1,7 +1,13 @@
 import type { Database } from "./db.js";
 import { enqueue } from "./outbox.js";
 import { writeAudit } from "./audit.js";
+import { nextUpdatedAt } from "../lib/time.js";
 import { hashPassword, uuidv7, DEFAULT_LOCATION_ID, type Role, type User } from "@tissue/shared";
+
+async function currentUpdatedAt(db: Database, userId: string): Promise<string | undefined> {
+  const rows = await db.select<{ updated_at: string }[]>("SELECT updated_at FROM users WHERE id = ?", [userId]);
+  return rows[0]?.updated_at;
+}
 
 export const MAX_SALESPEOPLE = 2;
 const MIN_PIN = 4;
@@ -78,7 +84,7 @@ export async function addSalesperson(
 export async function resetPin(db: Database, actorId: string, userId: string, newPin: string): Promise<void> {
   if (newPin.length < MIN_PIN) throw new Error(`PIN must be at least ${MIN_PIN} characters.`);
   const hash = await hashPassword(newPin);
-  await db.execute("UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?", [hash, new Date().toISOString(), userId]);
+  await db.execute("UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?", [hash, nextUpdatedAt(await currentUpdatedAt(db, userId)), userId]);
   await syncUser(db, userId);
   await writeAudit(db, actorId, "staff.reset_pin", "users", userId);
 }
@@ -93,7 +99,7 @@ export async function updateStaff(
   if (!input.username.trim()) throw new Error("Username is required.");
   if (await usernameTaken(db, input.username, userId)) throw new Error("That username is already taken.");
   await db.execute("UPDATE users SET full_name = ?, username = ?, updated_at = ? WHERE id = ?", [
-    input.full_name.trim(), input.username.trim(), new Date().toISOString(), userId,
+    input.full_name.trim(), input.username.trim(), nextUpdatedAt(await currentUpdatedAt(db, userId)), userId,
   ]);
   await syncUser(db, userId);
   await writeAudit(db, actorId, "staff.edit", "users", input.username);
@@ -109,7 +115,7 @@ export async function setActive(db: Database, actorId: string, userId: string, a
   if (target.role === "salesperson" && active && (await activeSalespeople(db)) >= MAX_SALESPEOPLE) {
     throw new Error(`Limit reached — at most ${MAX_SALESPEOPLE} active salespeople.`);
   }
-  await db.execute("UPDATE users SET active = ?, updated_at = ? WHERE id = ?", [active ? 1 : 0, new Date().toISOString(), userId]);
+  await db.execute("UPDATE users SET active = ?, updated_at = ? WHERE id = ?", [active ? 1 : 0, nextUpdatedAt(await currentUpdatedAt(db, userId)), userId]);
   await syncUser(db, userId);
   await writeAudit(db, actorId, active ? "staff.enable" : "staff.disable", "users", userId);
 }
@@ -120,7 +126,7 @@ export async function setCanApprove(db: Database, actorId: string, userId: strin
   const rows = await db.select<{ role: Role }[]>("SELECT role FROM users WHERE id = ?", [userId]);
   if (!rows[0]) throw new Error("Account not found.");
   if (rows[0].role !== "salesperson") throw new Error("Only a salesperson needs this — admins already approve.");
-  await db.execute("UPDATE users SET can_approve = ?, updated_at = ? WHERE id = ?", [allowed ? 1 : 0, new Date().toISOString(), userId]);
+  await db.execute("UPDATE users SET can_approve = ?, updated_at = ? WHERE id = ?", [allowed ? 1 : 0, nextUpdatedAt(await currentUpdatedAt(db, userId)), userId]);
   await syncUser(db, userId);
   await writeAudit(db, actorId, allowed ? "staff.grant_approve" : "staff.revoke_approve", "users", userId);
 }

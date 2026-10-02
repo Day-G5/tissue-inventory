@@ -1,5 +1,6 @@
 import type { Database } from "./db.js";
 import { enqueue } from "./outbox.js";
+import { nextUpdatedAt } from "../lib/time.js";
 import { uuidv7, DEFAULT_LOCATION_ID, DEFAULT_VAT_BPS, type Product } from "@tissue/shared";
 
 export async function listProducts(db: Database, includeInactive = false): Promise<Product[]> {
@@ -75,7 +76,8 @@ export interface ProductEdit {
 
 /** Edit catalogue fields (e.g. update a price as prices change). */
 export async function updateProduct(db: Database, id: string, edit: ProductEdit): Promise<void> {
-  const now = new Date().toISOString();
+  const prev = await db.select<{ updated_at: string }[]>("SELECT updated_at FROM products WHERE id = ?", [id]);
+  const now = nextUpdatedAt(prev[0]?.updated_at);
   await db.execute(
     "UPDATE products SET name = ?, brand = ?, category = ?, unit_in_bundle = ?, sell_price_kobo = ?, cost_price_kobo = ?, rsp_kobo = ?, low_stock_level = ?, updated_at = ? WHERE id = ?",
     [

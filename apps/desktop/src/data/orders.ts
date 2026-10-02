@@ -2,6 +2,7 @@ import type { Database } from "./db.js";
 import type { SessionUser } from "./auth.js";
 import { enqueue } from "./outbox.js";
 import { writeAudit } from "./audit.js";
+import { nextUpdatedAt } from "../lib/time.js";
 import {
   uuidv7,
   DEFAULT_LOCATION_ID,
@@ -158,6 +159,9 @@ export async function releaseOrder(
   }
 
   const now = new Date().toISOString();
+  // Monotonic so the approval always wins last-write-wins over the raise, even
+  // when this device's clock lags the one that raised the order.
+  const updatedAt = nextUpdatedAt(order.updated_at);
 
   for (const item of items) {
     const movement: StockMovement = {
@@ -185,10 +189,10 @@ export async function releaseOrder(
     await enqueue(db, "stock_movement", movement);
   }
 
-  const released: Order = { ...order, status: "released", released_at: now, released_by: user.id, updated_at: now };
+  const released: Order = { ...order, status: "released", released_at: now, released_by: user.id, updated_at: updatedAt };
   await db.execute(
     "UPDATE orders SET status = 'released', released_at = ?, released_by = ?, updated_at = ? WHERE id = ?",
-    [now, user.id, now, order.id],
+    [now, user.id, updatedAt, order.id],
   );
   await enqueue(db, "order", released);
   await writeAudit(db, user.id, "order.release", "orders", order.order_no);
@@ -201,9 +205,9 @@ export async function cancelOrder(db: Database, user: SessionUser, orderId: stri
   const order = orders[0];
   if (!order) throw new Error("Order not found.");
   if (order.status !== "pending") throw new Error("Only pending orders can be cancelled.");
-  const now = new Date().toISOString();
-  const cancelled: Order = { ...order, status: "cancelled", updated_at: now };
-  await db.execute("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?", [now, orderId]);
+  const updatedAt = nextUpdatedAt(order.updated_at);
+  const cancelled: Order = { ...order, status: "cancelled", updated_at: updatedAt };
+  await db.execute("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?", [updatedAt, orderId]);
   await enqueue(db, "order", cancelled);
   await writeAudit(db, user.id, "order.cancel", "orders", order.order_no);
 }

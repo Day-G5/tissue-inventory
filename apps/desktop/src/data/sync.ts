@@ -166,7 +166,8 @@ async function upsertOrder(db: Database, o: Order): Promise<number> {
       "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
       "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
       "released_by=excluded.released_by, updated_at=excluded.updated_at " +
-      "WHERE excluded.updated_at > orders.updated_at",
+      "WHERE (orders.status = 'pending' AND excluded.status <> 'pending') " +
+      "OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
     [o.id, o.location_id, o.order_no, o.customer_name ?? null, o.user_id, o.status, o.subtotal_ex_vat_kobo, o.vat_kobo, o.total_kobo, o.payment_method ?? null, o.note ?? null, o.created_at, o.released_at ?? null, o.released_by ?? null, o.updated_at ?? ""],
   );
   return res.rowsAffected ?? 0;

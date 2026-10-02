@@ -136,7 +136,8 @@ fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<i
              ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, \
              payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, \
              released_by=excluded.released_by, updated_at=excluded.updated_at \
-             WHERE excluded.updated_at > orders.updated_at",
+             WHERE (orders.status = 'pending' AND excluded.status <> 'pending') \
+             OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
             params![s(d,"id"), s(d,"location_id"), s(d,"order_no"), os(d,"customer_name"), s(d,"user_id"), s(d,"status"), i(d,"subtotal_ex_vat_kobo"), i(d,"vat_kobo"), i(d,"total_kobo"), os(d,"payment_method"), os(d,"note"), s(d,"created_at"), os(d,"released_at"), os(d,"released_by"), s(d,"updated_at")],
         )?,
         "order_item" => conn.execute(
