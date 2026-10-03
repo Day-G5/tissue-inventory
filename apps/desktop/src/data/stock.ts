@@ -111,20 +111,34 @@ export interface StockActivityRow {
   user_name: string | null;
 }
 
-/** Recent receive/remove activity (newest first). Pass userId to scope to one
- *  salesperson's own entries; omit it (admin) to see everyone's. */
-export async function recentStockActivity(db: Database, userId?: string, limit = 30): Promise<StockActivityRow[]> {
-  const where = userId ? "AND m.user_id = ?" : "";
-  const params = userId ? [userId, limit] : [limit];
+export interface StockActivityQuery {
+  userId?: string; // scope to one salesperson (omit for admin = everyone)
+  from?: string;   // ISO lower bound on created_at (inclusive)
+  to?: string;     // ISO upper bound on created_at (inclusive)
+  limit?: number;  // page size
+  offset?: number; // rows to skip (for "load more")
+}
+
+/** Receive/remove activity (newest first), within an optional date range and
+ *  paged via limit/offset. Pass userId to scope to one salesperson's entries. */
+export async function recentStockActivity(db: Database, opts: StockActivityQuery = {}): Promise<StockActivityRow[]> {
+  const limit = opts.limit ?? 30;
+  const offset = opts.offset ?? 0;
+  const clauses = ["m.type IN ('in', 'out')"];
+  const params: unknown[] = [];
+  if (opts.userId) { clauses.push("m.user_id = ?"); params.push(opts.userId); }
+  if (opts.from) { clauses.push("m.created_at >= ?"); params.push(opts.from); }
+  if (opts.to) { clauses.push("m.created_at <= ?"); params.push(opts.to); }
+  params.push(limit, offset);
   return db.select<StockActivityRow[]>(
     `SELECT m.id, m.type, m.qty_delta, m.reason, m.created_at,
             p.name AS product_name, u.full_name AS user_name
      FROM stock_movements m
      JOIN products p ON p.id = m.product_id
      LEFT JOIN users u ON u.id = m.user_id
-     WHERE m.type IN ('in', 'out') ${where}
+     WHERE ${clauses.join(" AND ")}
      ORDER BY m.created_at DESC
-     LIMIT ?`,
+     LIMIT ? OFFSET ?`,
     params,
   );
 }

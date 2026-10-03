@@ -9,9 +9,16 @@ import {
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { requestSync } from "../data/sync.js";
 import { onDataChanged } from "../data/events.js";
-import { formatNaira, koboToNaira, nairaToKobo, type Product } from "@tissue/shared";
+import { formatNaira, koboToNaira, nairaToKobo, rangeFromDates, todayStr, type Product } from "@tissue/shared";
 
 const REASONS = ["Damage", "Return to supplier", "Internal use", "Correction", "Other"];
+const ACT_PAGE = 30;
+
+function weekAgo(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 6);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
   const [products, setProducts] = useState<Product[]>([]);
@@ -22,19 +29,52 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<null | "in" | "out">(null);
   const [error, setError] = useState<string | null>(null);
+  const [actFrom, setActFrom] = useState(weekAgo());
+  const [actTo, setActTo] = useState(todayStr());
+  const [actMore, setActMore] = useState(false);
+  const [actLoading, setActLoading] = useState(false);
 
   const { toasts, push, dismiss } = useToasts();
   const searchRef = useRef<HTMLInputElement>(null);
   const isAdmin = user.role === "admin";
 
-  async function reload() {
+  const actRange = useMemo(() => rangeFromDates(actFrom, actTo), [actFrom, actTo]);
+
+  async function reloadProducts() {
     setProducts(await listProducts(db));
-    setActivity(await recentStockActivity(db, isAdmin ? undefined : user.id));
   }
+
+  async function loadActivity(reset: boolean) {
+    setActLoading(true);
+    try {
+      const offset = reset ? 0 : activity.length;
+      const page = await recentStockActivity(db, {
+        userId: isAdmin ? undefined : user.id,
+        from: actRange.start, to: actRange.end, limit: ACT_PAGE, offset,
+      });
+      setActivity((prev) => (reset ? page : [...prev, ...page]));
+      setActMore(page.length === ACT_PAGE);
+    } finally {
+      setActLoading(false);
+    }
+  }
+
+  // Products + activity on mount, and whenever a sync pulls new data.
   useEffect(() => {
-    reload().catch((e) => setError(errorText(e)));
-    return onDataChanged(() => { reload().catch(() => {}); }); // refresh when a sync pulls new stock
+    reloadProducts().catch((e) => setError(errorText(e)));
+    loadActivity(true).catch((e) => setError(errorText(e)));
+    return onDataChanged(() => {
+      reloadProducts().catch(() => {});
+      loadActivity(true).catch(() => {});
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Reload the activity feed when its date range changes.
+  useEffect(() => {
+    loadActivity(true).catch((e) => setError(errorText(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actRange.start, actRange.end]);
 
   const selected = useMemo(
     () => products.find((p) => p.id === selectedId) ?? null,
@@ -92,7 +132,8 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
   function onSaved(message: string) {
     push("success", message);
     setOverlay(null);
-    reload().catch((e) => setError(errorText(e)));
+    reloadProducts().catch((e) => setError(errorText(e)));
+    loadActivity(true).catch((e) => setError(errorText(e)));
     requestSync();
   }
 
@@ -177,9 +218,16 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
 
       {/* Recent activity */}
       <div className="rounded-xl bg-white p-5 shadow">
-        <h3 className="mb-3 font-semibold text-brand-light">
-          {isAdmin ? "Recent stock activity" : "My recent stock activity"}
-        </h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-brand-light">
+            {isAdmin ? "Stock activity" : "My stock activity"}
+          </h3>
+          <div className="flex items-center gap-1 text-xs text-gray-500">
+            <input type="date" className="rounded border px-2 py-1" value={actFrom} max={actTo} onChange={(e) => setActFrom(e.target.value)} />
+            <span>→</span>
+            <input type="date" className="rounded border px-2 py-1" value={actTo} min={actFrom} max={todayStr()} onChange={(e) => setActTo(e.target.value)} />
+          </div>
+        </div>
         <div className="space-y-1">
           {activity.map((a) => (
             <div key={a.id} className="flex items-center justify-between gap-3 border-t py-2 text-sm first:border-t-0">
@@ -196,8 +244,15 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
               </div>
             </div>
           ))}
-          {activity.length === 0 && <p className="py-6 text-center text-gray-400">No stock activity yet.</p>}
+          {activity.length === 0 && <p className="py-6 text-center text-gray-400">{actLoading ? "Loading…" : "No stock activity in this range."}</p>}
         </div>
+        {actMore && (
+          <div className="mt-3 text-center">
+            <button onClick={() => loadActivity(false)} disabled={actLoading} className="rounded border border-brand px-4 py-1.5 text-sm text-brand hover:bg-brand hover:text-white disabled:opacity-50">
+              {actLoading ? "Loading…" : "Load more"}
+            </button>
+          </div>
+        )}
       </div>
 
       {overlay && selected && (

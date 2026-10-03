@@ -3,7 +3,7 @@
 export const BUSINESS_NAME = "Timsur Farms";
 export const BUSINESS_TAGLINE = "Sales & Inventory";
 // Keep in sync with src-tauri/tauri.conf.json → version.
-export const APP_VERSION = "0.1.17";
+export const APP_VERSION = "0.1.18";
 
 // Cloud sync defaults. Overridable per-device via the sync_state table.
 // For production, point DEFAULT_API_URL at the deployed worker and provision a

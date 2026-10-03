@@ -237,23 +237,33 @@ export interface ReceiptRow extends Order {
   raised_by_name: string | null;
 }
 
-/** Receipts archive: released + pending orders, newest first. Admin (no userId)
- *  sees every device's; a salesperson passes their own id to see only theirs.
- *  Cancelled orders are excluded — they never became receipts. */
-export async function listReceipts(
-  db: Database,
-  opts: { userId?: string; limit?: number } = {},
-): Promise<ReceiptRow[]> {
-  const limit = opts.limit ?? 300;
-  const where = opts.userId ? "AND o.user_id = ?" : "";
-  const params = opts.userId ? [opts.userId, limit] : [limit];
+export interface ReceiptQuery {
+  userId?: string;   // scope to one salesperson (omit for admin = everyone)
+  from?: string;     // ISO lower bound on created_at (inclusive)
+  to?: string;       // ISO upper bound on created_at (inclusive)
+  limit?: number;    // page size
+  offset?: number;   // rows to skip (for "load more")
+}
+
+/** Receipts archive: released + pending orders, newest first, within an optional
+ *  date range and paged via limit/offset. Admin (no userId) sees every device's;
+ *  a salesperson passes their own id. Cancelled orders are excluded. */
+export async function listReceipts(db: Database, opts: ReceiptQuery = {}): Promise<ReceiptRow[]> {
+  const limit = opts.limit ?? 100;
+  const offset = opts.offset ?? 0;
+  const clauses = ["o.status IN ('pending', 'released')"];
+  const params: unknown[] = [];
+  if (opts.from) { clauses.push("o.created_at >= ?"); params.push(opts.from); }
+  if (opts.to) { clauses.push("o.created_at <= ?"); params.push(opts.to); }
+  if (opts.userId) { clauses.push("o.user_id = ?"); params.push(opts.userId); }
+  params.push(limit, offset);
   return db.select<ReceiptRow[]>(
     `SELECT o.*, u.full_name AS raised_by_name
      FROM orders o
      LEFT JOIN users u ON u.id = o.user_id
-     WHERE o.status IN ('pending', 'released') ${where}
+     WHERE ${clauses.join(" AND ")}
      ORDER BY o.created_at DESC
-     LIMIT ?`,
+     LIMIT ? OFFSET ?`,
     params,
   );
 }
