@@ -13,6 +13,11 @@ import { formatNaira, koboToNaira, nairaToKobo, rangeFromDates, todayStr, type P
 
 const REASONS = ["Damage", "Return to supplier", "Internal use", "Correction", "Other"];
 const ACT_PAGE = 30;
+const ACT_STYLE: Record<"in" | "out" | "sale", string> = {
+  in: "bg-green-100 text-green-700",
+  out: "bg-amber-100 text-amber-700",
+  sale: "bg-blue-100 text-blue-700",
+};
 
 function weekAgo(): string {
   const d = new Date();
@@ -232,11 +237,13 @@ export function StockIn({ db, user }: { db: Database; user: SessionUser }) {
           {activity.map((a) => (
             <div key={a.id} className="flex items-center justify-between gap-3 border-t py-2 text-sm first:border-t-0">
               <div className="min-w-0">
-                <span className={"mr-2 inline-block rounded px-1.5 py-0.5 text-xs font-medium " + (a.type === "in" ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700")}>
+                <span className={"mr-2 inline-block rounded px-1.5 py-0.5 text-xs font-medium " + ACT_STYLE[a.type]}>
                   {a.qty_delta > 0 ? `+${a.qty_delta}` : a.qty_delta}
                 </span>
                 <span className="font-medium">{a.product_name}</span>
-                {a.reason && <span className="text-gray-500"> · {a.reason}</span>}
+                {a.type === "sale"
+                  ? <span className="text-gray-500"> · Sale{a.order_no ? ` ${a.order_no}` : ""}</span>
+                  : a.reason && <span className="text-gray-500"> · {a.reason}</span>}
               </div>
               <div className="shrink-0 text-right text-xs text-gray-400">
                 {isAdmin && a.user_name && <div>{a.user_name}</div>}

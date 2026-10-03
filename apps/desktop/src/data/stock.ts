@@ -103,12 +103,13 @@ export async function removeStock(db: Database, user: SessionUser, input: Remove
 
 export interface StockActivityRow {
   id: string;
-  type: "in" | "out";
+  type: "in" | "out" | "sale";
   qty_delta: number;
   reason: string | null;
   created_at: string;
   product_name: string;
   user_name: string | null;
+  order_no: string | null; // set for 'sale' movements (the order it belongs to)
 }
 
 export interface StockActivityQuery {
@@ -119,12 +120,13 @@ export interface StockActivityQuery {
   offset?: number; // rows to skip (for "load more")
 }
 
-/** Receive/remove activity (newest first), within an optional date range and
- *  paged via limit/offset. Pass userId to scope to one salesperson's entries. */
+/** Stock movement activity (receive / remove / sale), newest first, within an
+ *  optional date range and paged via limit/offset. Pass userId to scope to one
+ *  person's entries. */
 export async function recentStockActivity(db: Database, opts: StockActivityQuery = {}): Promise<StockActivityRow[]> {
   const limit = opts.limit ?? 30;
   const offset = opts.offset ?? 0;
-  const clauses = ["m.type IN ('in', 'out')"];
+  const clauses = ["m.type IN ('in', 'out', 'sale')"];
   const params: unknown[] = [];
   if (opts.userId) { clauses.push("m.user_id = ?"); params.push(opts.userId); }
   if (opts.from) { clauses.push("m.created_at >= ?"); params.push(opts.from); }
@@ -132,10 +134,11 @@ export async function recentStockActivity(db: Database, opts: StockActivityQuery
   params.push(limit, offset);
   return db.select<StockActivityRow[]>(
     `SELECT m.id, m.type, m.qty_delta, m.reason, m.created_at,
-            p.name AS product_name, u.full_name AS user_name
+            p.name AS product_name, u.full_name AS user_name, o.order_no AS order_no
      FROM stock_movements m
      JOIN products p ON p.id = m.product_id
      LEFT JOIN users u ON u.id = m.user_id
+     LEFT JOIN orders o ON o.id = m.order_id
      WHERE ${clauses.join(" AND ")}
      ORDER BY m.created_at DESC
      LIMIT ? OFFSET ?`,

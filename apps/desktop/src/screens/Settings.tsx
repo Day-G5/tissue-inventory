@@ -13,7 +13,7 @@ import { errorText } from "../lib/err.js";
 
 interface Stuck { entity: string; reason: string; attempts: number }
 
-export function Settings({ db }: { db: Database }) {
+export function Settings({ db, onHubChange }: { db: Database; onHubChange?: (running: boolean) => void }) {
   const [apiUrl, setApiUrl] = useState("");
   const [token, setToken] = useState("");
   const [testing, setTesting] = useState(false);
@@ -57,6 +57,7 @@ export function Settings({ db }: { db: Database }) {
       if (hubRunning) {
         await disableHub(db);
         setHubRunning(false);
+        onHubChange?.(false);
         push("success", "Hub stopped on this device.");
       } else {
         // Persist the device token + cloud address first; the hub shares the
@@ -66,6 +67,7 @@ export function Settings({ db }: { db: Database }) {
         const url = await enableHub(db);
         setHubUrl(url);
         setHubRunning(true);
+        onHubChange?.(true);
         setApiUrl(await getCloudUrl(db));
         push("success", `Hub running at ${url}. Bridging to the cloud; restarts automatically on launch.`);
       }

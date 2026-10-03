@@ -3,7 +3,7 @@ import type { Database } from "./data/db.js";
 import { isTauri, openDb } from "./data/db.js";
 import { seedIfEmpty } from "./data/seed.js";
 import { startSync, type SyncStatus } from "./data/sync.js";
-import { startHubIfConfigured } from "./data/hub.js";
+import { startHubIfConfigured, hubRunning } from "./data/hub.js";
 import type { SessionUser } from "./data/auth.js";
 import { Login } from "./screens/Login.js";
 import { Sell } from "./screens/Sell.js";
@@ -43,6 +43,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>("sell");
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [sync, setSync] = useState<{ status: SyncStatus; pending: number; detail?: string }>({ status: "idle", pending: 0 });
+  const [isHub, setIsHub] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) {
@@ -79,6 +80,13 @@ export function App() {
     return startSync(db, (status, pending, detail) => setSync({ status, pending, detail }));
   }, [db]);
 
+  // Reflect whether this device is currently acting as the hub (incl. after an
+  // auto-start on launch), so it's visible without opening the Sync tab.
+  useEffect(() => {
+    if (!db) return;
+    hubRunning().then(setIsHub).catch(() => {});
+  }, [db]);
+
   if (bootError === "browser-preview") return <BrowserNotice />;
   if (bootError) return <Centered><p className="max-w-md text-center text-red-600">{bootError}</p></Centered>;
   if (!db) return <Centered><div className="text-center text-gray-500"><div className="mb-2 text-brand font-semibold">{BUSINESS_NAME}</div>{bootStep}</div></Centered>;
@@ -92,6 +100,12 @@ export function App() {
       <header className="flex items-center justify-between bg-brand px-5 py-3 text-white">
         <h1 className="text-lg font-semibold">{BUSINESS_NAME} — Shop</h1>
         <div className="flex items-center gap-3 text-sm">
+          {isHub && (
+            <span className="flex items-center gap-1.5 rounded bg-white/15 px-2 py-1" title="This device is the sync hub">
+              <span className="h-2 w-2 rounded-full bg-emerald-300" />
+              Hub
+            </span>
+          )}
           <SyncBadge status={sync.status} pending={sync.pending} detail={sync.detail} />
           <span className="opacity-90">{user.full_name} · {user.role}</span>
           <button onClick={() => setConfirmLogout(true)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
@@ -132,7 +146,7 @@ export function App() {
         {activeTab === "products" && <Products db={db} />}
         {activeTab === "reports" && <Reports db={db} />}
         {activeTab === "staff" && <Staff db={db} user={user} />}
-        {activeTab === "settings" && <Settings db={db} />}
+        {activeTab === "settings" && <Settings db={db} onHubChange={setIsHub} />}
       </main>
     </div>
   );
