@@ -143,7 +143,7 @@ export function App() {
         {activeTab === "receipts" && <Receipts db={db} user={user} />}
         {activeTab === "lookup" && <Lookup db={db} />}
         {activeTab === "myreport" && <MyReport db={db} user={user} />}
-        {activeTab === "products" && <Products db={db} />}
+        {activeTab === "products" && <Products db={db} user={user} />}
         {activeTab === "reports" && <Reports db={db} />}
         {activeTab === "staff" && <Staff db={db} user={user} />}
         {activeTab === "settings" && <Settings db={db} onHubChange={setIsHub} />}

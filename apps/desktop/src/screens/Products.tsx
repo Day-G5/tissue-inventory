@@ -1,6 +1,7 @@
 import { errorText } from "../lib/err.js";
 import { useEffect, useState, type FormEvent, type ChangeEvent } from "react";
 import type { Database } from "../data/db.js";
+import type { SessionUser } from "../data/auth.js";
 import { listProducts, createProduct, updateProduct } from "../data/products.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
 import { formatNaira, koboToNaira, nairaToKobo, inclusiveKobo, type Product } from "@tissue/shared";
@@ -27,7 +28,7 @@ function fromProduct(p: Product): FormState {
   };
 }
 
-export function Products({ db }: { db: Database }) {
+export function Products({ db, user }: { db: Database; user: SessionUser }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
@@ -105,6 +106,7 @@ export function Products({ db }: { db: Database }) {
       {modal && (
         <ProductModal
           db={db}
+          actorId={user.id}
           product={modal.product}
           onClose={() => setModal(null)}
           onSaved={onSaved}
@@ -118,9 +120,10 @@ export function Products({ db }: { db: Database }) {
 }
 
 function ProductModal({
-  db, product, onClose, onSaved, onError,
+  db, actorId, product, onClose, onSaved, onError,
 }: {
   db: Database;
+  actorId: string;
   product: Product | null; // null = add a new product
   onClose: () => void;
   onSaved: (msg: string) => void;
@@ -149,10 +152,10 @@ function ProductModal({
         low_stock_level: Number(form.low) || 0,
       };
       if (isEdit) {
-        await updateProduct(db, product.id, { ...payload, cost_price_kobo: product.cost_price_kobo });
+        await updateProduct(db, actorId, product.id, { ...payload, cost_price_kobo: product.cost_price_kobo });
         onSaved(`Saved changes to ${form.name.trim()}.`);
       } else {
-        await createProduct(db, { ...payload, cost_price_kobo: 0 });
+        await createProduct(db, actorId, { ...payload, cost_price_kobo: 0 });
         onSaved(`Added ${form.name.trim()}.`);
       }
     } catch (err) {

@@ -1,7 +1,8 @@
 import type { Database } from "./db.js";
 import { enqueue } from "./outbox.js";
+import { writeAudit } from "./audit.js";
 import { nextUpdatedAt } from "../lib/time.js";
-import { uuidv7, DEFAULT_LOCATION_ID, DEFAULT_VAT_BPS, type Product } from "@tissue/shared";
+import { uuidv7, DEFAULT_LOCATION_ID, DEFAULT_VAT_BPS, formatNaira, type Product } from "@tissue/shared";
 
 export async function listProducts(db: Database, includeInactive = false): Promise<Product[]> {
   const where = includeInactive ? "" : "WHERE active = 1";
@@ -21,7 +22,7 @@ export interface NewProduct {
   low_stock_level: number;
 }
 
-export async function createProduct(db: Database, input: NewProduct): Promise<Product> {
+export async function createProduct(db: Database, actorId: string, input: NewProduct): Promise<Product> {
   const now = new Date().toISOString();
   const product: Product = {
     id: uuidv7(),
@@ -44,6 +45,8 @@ export async function createProduct(db: Database, input: NewProduct): Promise<Pr
   };
   await insertProduct(db, product);
   await enqueue(db, "product", product);
+  await writeAudit(db, actorId, "product.create", "products",
+    `${product.name} — sell ${formatNaira(product.sell_price_kobo)}, cost ${formatNaira(product.cost_price_kobo)}`);
   return product;
 }
 
@@ -71,10 +74,11 @@ export interface ProductEdit {
   low_stock_level: number;
 }
 
-/** Edit catalogue fields (e.g. update a price as prices change). */
-export async function updateProduct(db: Database, id: string, edit: ProductEdit): Promise<void> {
-  const prev = await db.select<{ updated_at: string }[]>("SELECT updated_at FROM products WHERE id = ?", [id]);
-  const now = nextUpdatedAt(prev[0]?.updated_at);
+/** Edit catalogue fields (e.g. update a price as prices change). Every edit is
+ *  recorded in the audit log with before→after values for accountability. */
+export async function updateProduct(db: Database, actorId: string, id: string, edit: ProductEdit): Promise<void> {
+  const before = (await db.select<Product[]>("SELECT * FROM products WHERE id = ?", [id]))[0];
+  const now = nextUpdatedAt(before?.updated_at);
   await db.execute(
     "UPDATE products SET name = ?, brand = ?, category = ?, unit_in_bundle = ?, sell_price_kobo = ?, cost_price_kobo = ?, low_stock_level = ?, updated_at = ? WHERE id = ?",
     [
@@ -85,4 +89,25 @@ export async function updateProduct(db: Database, id: string, edit: ProductEdit)
   );
   const rows = await db.select<Product[]>("SELECT * FROM products WHERE id = ?", [id]);
   if (rows[0]) await enqueue(db, "product", rows[0]);
+
+  // Audit the change, spelling out what actually changed (prices especially).
+  const changes: string[] = [];
+  if (before) {
+    const money = (a: number, b: number, label: string) => {
+      if (a !== b) changes.push(`${label} ${formatNaira(a)}→${formatNaira(b)}`);
+    };
+    const text = (a: unknown, b: unknown, label: string) => {
+      if ((a ?? "") !== (b ?? "")) changes.push(`${label} “${a ?? "—"}”→“${b ?? "—"}”`);
+    };
+    text(before.name, edit.name.trim(), "name");
+    text(before.brand, edit.brand?.trim() || null, "brand");
+    text(before.category, edit.category?.trim() || null, "category");
+    money(before.sell_price_kobo, edit.sell_price_kobo, "sell");
+    money(before.cost_price_kobo, edit.cost_price_kobo, "cost");
+    if ((before.unit_in_bundle ?? null) !== (edit.unit_in_bundle ?? null)) changes.push(`bundle ${before.unit_in_bundle ?? "—"}→${edit.unit_in_bundle ?? "—"}`);
+    if (before.low_stock_level !== edit.low_stock_level) changes.push(`reorder ${before.low_stock_level}→${edit.low_stock_level}`);
+  }
+  const name = edit.name.trim();
+  await writeAudit(db, actorId, "product.edit", "products",
+    changes.length ? `${name}: ${changes.join("; ")}` : `${name}: saved (no value changes)`);
 }
