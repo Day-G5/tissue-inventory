@@ -6,6 +6,7 @@ import {
   raiseOrder, releaseOrder, cancelOrder, listTodayOrders, getOrderWithItems, orderShortfalls,
   type CartLine,
 } from "../data/orders.js";
+import { recordPayment } from "../data/payments.js";
 import { buildReceiptHtml } from "../lib/receipt.js";
 import { ReceiptModal } from "../components/ReceiptModal.js";
 import { OrderStatusBadge } from "../components/OrderStatusBadge.js";
@@ -39,7 +40,10 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
   const [customer, setCustomer] = useState("");
-  const [payment, setPayment] = useState<PaymentMethod | "">("");
+  const [phone, setPhone] = useState("");
+  const [payment, setPayment] = useState<PaymentMethod | "credit" | "">("");
+  const [deposit, setDeposit] = useState("");
+  const [depositMethod, setDepositMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
   const [receiptHtml, setReceiptHtml] = useState<string | null>(null);
   const [confirmAdd, setConfirmAdd] = useState<{ line: CartLine; warnings: string[] } | null>(null);
@@ -54,6 +58,24 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
 
   const isAdmin = user.role === "admin";
   const canApprove = isAdmin || user.can_approve === 1; // may release orders
+  const isCredit = payment === "credit";
+  // The settlement method for a non-credit sale (null for credit or unset).
+  const paymentMethod: PaymentMethod | null =
+    payment === "cash" || payment === "transfer" || payment === "pos" ? payment : null;
+  const [pendingDeposit, setPendingDeposit] = useState<{ orderId: string; amount_kobo: number; method: PaymentMethod } | null>(null);
+
+  // Validate the customer details a credit sale needs. Returns an error or null.
+  function creditError(): string | null {
+    if (!isCredit) return null;
+    if (!customer.trim()) return "Credit sale: enter the customer's name.";
+    if (!phone.trim()) return "Credit sale: enter the customer's phone number.";
+    return null;
+  }
+
+  function resetSaleForm() {
+    setCart([]); setCustomer(""); setPhone(""); setPayment(""); setNote("");
+    setDeposit("");
+  }
 
   async function raiseAndApprove() {
     setError(null);
@@ -63,11 +85,20 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       setError(m); push("error", m);
       return;
     }
+    const ce = creditError();
+    if (ce) { setError(ce); push("error", ce); return; }
     try {
       const { order } = await raiseOrder(db, user, {
-        customer_name: customer, payment_method: payment || null, note, lines: cart,
+        customer_name: customer,
+        customer_phone: isCredit ? phone : null,
+        is_credit: isCredit,
+        payment_method: paymentMethod,
+        note, lines: cart,
       });
-      setCart([]); setCustomer(""); setPayment(""); setNote("");
+      // A deposit taken now is recorded as the first payment once released.
+      const depKobo = isCredit ? nairaToKobo(Number(deposit) || 0) : 0;
+      setPendingDeposit(depKobo > 0 ? { orderId: order.id, amount_kobo: depKobo, method: depositMethod } : null);
+      resetSaleForm();
       await reload();
       await release(order.id); // shortfall-aware; prints the released (approved) receipt
     } catch (err) {
@@ -192,15 +223,19 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
       setError(m); push("error", m);
       return;
     }
+    const ce = creditError();
+    if (ce) { setError(ce); push("error", ce); return; }
     try {
       const { order, items } = await raiseOrder(db, user, {
         customer_name: customer,
-        payment_method: payment || null,
+        customer_phone: isCredit ? phone : null,
+        is_credit: isCredit,
+        payment_method: paymentMethod,
         note,
         lines: cart,
       });
       setReceiptHtml(buildReceiptHtml(order, items, user.full_name));
-      setCart([]); setCustomer(""); setPayment(""); setNote("");
+      resetSaleForm();
       push("success", `Order ${order.order_no} raised for approval.`);
       await reload();
       requestSync();
@@ -229,6 +264,13 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     try {
       const released = await releaseOrder(db, user, orderId, allowShortfall);
       setReleaseWarn(null);
+      // Record the deposit taken at a credit sale as its first payment.
+      if (pendingDeposit && pendingDeposit.orderId === orderId) {
+        try {
+          await recordPayment(db, user, { order_id: orderId, amount_kobo: pendingDeposit.amount_kobo, method: pendingDeposit.method });
+        } catch (e) { push("error", `Sale released, but recording the deposit failed: ${errorText(e)}`); }
+        setPendingDeposit(null);
+      }
       const full = await getOrderWithItems(db, orderId);
       if (full) setReceiptHtml(buildReceiptHtml(full.order, full.items, full.raisedByName ?? user.full_name, full.releasedByName ?? user.full_name));
       push("success", `Order ${released.order_no} released — stock updated.`);
@@ -333,13 +375,27 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <input className="rounded border px-3 py-2" placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
-          <select className="rounded border px-3 py-2" value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod | "")}>
+          <input className="rounded border px-3 py-2" placeholder={isCredit ? "Customer name (required)" : "Customer (optional)"} value={customer} onChange={(e) => setCustomer(e.target.value)} />
+          <select className="rounded border px-3 py-2" value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod | "credit" | "")}>
             <option value="">Payment…</option>
             <option value="cash">Cash</option>
             <option value="transfer">Transfer</option>
             <option value="pos">POS</option>
+            <option value="credit">Credit (pay later)</option>
           </select>
+          {isCredit && (
+            <input className="col-span-2 rounded border px-3 py-2" placeholder="Customer phone (required)" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          )}
+          {isCredit && canApprove && (
+            <>
+              <input className="rounded border px-3 py-2" placeholder="Deposit now ₦ (optional)" inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} />
+              <select className="rounded border px-3 py-2" value={depositMethod} onChange={(e) => setDepositMethod(e.target.value as PaymentMethod)}>
+                <option value="cash">Deposit: Cash</option>
+                <option value="transfer">Deposit: Transfer</option>
+                <option value="pos">Deposit: POS</option>
+              </select>
+            </>
+          )}
           <input className="col-span-2 rounded border px-3 py-2" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
 

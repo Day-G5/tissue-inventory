@@ -13,6 +13,7 @@ export interface SessionUser {
   username: string;
   role: Role;
   can_approve: 0 | 1; // salesperson granted self-approval of their own orders
+  can_stock: 0 | 1;   // salesperson granted receive/remove stock
 }
 
 /**
@@ -26,7 +27,7 @@ export async function loginByUsername(
   password: string,
 ): Promise<SessionUser | null> {
   const rows = await db.select<(SessionUser & { pin_hash: string })[]>(
-    "SELECT id, location_id, full_name, username, role, can_approve, pin_hash FROM users WHERE lower(username) = lower(?) AND active = 1 LIMIT 1",
+    "SELECT id, location_id, full_name, username, role, can_approve, can_stock, pin_hash FROM users WHERE lower(username) = lower(?) AND active = 1 LIMIT 1",
     [username.trim()],
   );
   const row = rows[0];
@@ -39,6 +40,7 @@ export async function loginByUsername(
     username: row.username,
     role: row.role,
     can_approve: row.can_approve ? 1 : 0,
+    can_stock: row.can_stock ? 1 : 0,
   };
 }
 

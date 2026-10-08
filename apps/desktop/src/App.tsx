@@ -11,6 +11,7 @@ import { StockIn } from "./screens/StockIn.js";
 import { Lookup } from "./screens/Lookup.js";
 import { MyReport } from "./screens/MyReport.js";
 import { Receipts } from "./screens/Receipts.js";
+import { Credit } from "./screens/Credit.js";
 import { Products } from "./screens/Products.js";
 import { Reports } from "./screens/Reports.js";
 import { Staff } from "./screens/Staff.js";
@@ -18,11 +19,12 @@ import { Settings } from "./screens/Settings.js";
 import { ChangePasswordModal } from "./components/ChangePassword.js";
 import { BUSINESS_NAME } from "./config.js";
 
-type Tab = "sell" | "stock" | "receipts" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
+type Tab = "sell" | "stock" | "receipts" | "credit" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
 const ADMIN_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
   { id: "stock", label: "Stock" },
   { id: "receipts", label: "Receipts" },
+  { id: "credit", label: "Credit" },
   { id: "products", label: "Products" },
   { id: "reports", label: "Reports" },
   { id: "staff", label: "Staff" },
@@ -32,6 +34,7 @@ const SALES_TABS: { id: Tab; label: string }[] = [
   { id: "sell", label: "Sell" },
   { id: "stock", label: "Stock" },
   { id: "receipts", label: "Receipts" },
+  { id: "credit", label: "Credit" },
   { id: "lookup", label: "Lookup" },
   { id: "myreport", label: "My Report" },
 ];
@@ -94,7 +97,10 @@ export function App() {
   if (!db) return <Centered><div className="text-center text-gray-500"><div className="mb-2 text-brand font-semibold">{BUSINESS_NAME}</div>{bootStep}</div></Centered>;
   if (!user) return <Login db={db} onLogin={setUser} />;
 
-  const tabs = user.role === "admin" ? ADMIN_TABS : SALES_TABS;
+  // Salespeople only see the Stock tab if the admin has enabled it for them.
+  const tabs = user.role === "admin"
+    ? ADMIN_TABS
+    : SALES_TABS.filter((t) => t.id !== "stock" || user.can_stock === 1);
   const activeTab: Tab = tabs.some((t) => t.id === tab) ? tab : "sell";
 
   return (
@@ -148,6 +154,7 @@ export function App() {
         {activeTab === "sell" && <Sell db={db} user={user} />}
         {activeTab === "stock" && <StockIn db={db} user={user} />}
         {activeTab === "receipts" && <Receipts db={db} user={user} />}
+        {activeTab === "credit" && <Credit db={db} user={user} />}
         {activeTab === "lookup" && <Lookup db={db} />}
         {activeTab === "myreport" && <MyReport db={db} user={user} />}
         {activeTab === "products" && <Products db={db} user={user} />}

@@ -73,7 +73,8 @@ fn entity_rank(entity: &str) -> usize {
         "order" => 2,
         "order_item" => 3,
         "stock_movement" => 4,
-        "audit" => 5,
+        "order_payment" => 5,
+        "audit" => 6,
         _ => 9,
     }
 }
@@ -113,12 +114,12 @@ fn relay_to_outbox(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Resu
 fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<i64> {
     let changed = match entity {
         "user" => conn.execute(
-            "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) \
+            "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, can_stock, created_at, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) \
              ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, role=excluded.role, \
-             pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at \
+             pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, can_stock=excluded.can_stock, updated_at=excluded.updated_at \
              WHERE excluded.updated_at > users.updated_at",
-            params![s(d,"id"), s(d,"location_id"), s(d,"full_name"), s(d,"username"), s(d,"role"), s(d,"pin_hash"), i(d,"active"), i(d,"can_approve"), s(d,"created_at"), s(d,"updated_at")],
+            params![s(d,"id"), s(d,"location_id"), s(d,"full_name"), s(d,"username"), s(d,"role"), s(d,"pin_hash"), i(d,"active"), i(d,"can_approve"), i(d,"can_stock"), s(d,"created_at"), s(d,"updated_at")],
         )?,
         "product" => conn.execute(
             "INSERT INTO products (id, location_id, name, category, sku, brand, item_code, barcode, unit_in_bundle, vat_rate_bps, cost_price_kobo, sell_price_kobo, low_stock_level, qty_on_hand, active, created_at, updated_at) \
@@ -131,14 +132,15 @@ fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<i
             params![s(d,"id"), s(d,"location_id"), s(d,"name"), os(d,"category"), os(d,"sku"), os(d,"brand"), os(d,"item_code"), os(d,"barcode"), oi(d,"unit_in_bundle"), i(d,"vat_rate_bps"), i(d,"cost_price_kobo"), i(d,"sell_price_kobo"), i(d,"low_stock_level"), i(d,"active"), s(d,"created_at"), s(d,"updated_at")],
         )?,
         "order" => conn.execute(
-            "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15) \
+            "INSERT INTO orders (id, location_id, order_no, customer_name, customer_phone, is_credit, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17) \
              ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, \
+             customer_phone=excluded.customer_phone, is_credit=excluded.is_credit, \
              payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, \
              released_by=excluded.released_by, updated_at=excluded.updated_at \
              WHERE (orders.status = 'pending' AND excluded.status <> 'pending') \
              OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
-            params![s(d,"id"), s(d,"location_id"), s(d,"order_no"), os(d,"customer_name"), s(d,"user_id"), s(d,"status"), i(d,"subtotal_ex_vat_kobo"), i(d,"vat_kobo"), i(d,"total_kobo"), os(d,"payment_method"), os(d,"note"), s(d,"created_at"), os(d,"released_at"), os(d,"released_by"), s(d,"updated_at")],
+            params![s(d,"id"), s(d,"location_id"), s(d,"order_no"), os(d,"customer_name"), os(d,"customer_phone"), i(d,"is_credit"), s(d,"user_id"), s(d,"status"), i(d,"subtotal_ex_vat_kobo"), i(d,"vat_kobo"), i(d,"total_kobo"), os(d,"payment_method"), os(d,"note"), s(d,"created_at"), os(d,"released_at"), os(d,"released_by"), s(d,"updated_at")],
         )?,
         "order_item" => conn.execute(
             "INSERT OR IGNORE INTO order_items (id, order_id, product_id, qty, unit_price_kobo, line_total_kobo) VALUES (?1,?2,?3,?4,?5,?6)",
@@ -158,6 +160,10 @@ fn apply_event(conn: &Connection, entity: &str, d: &Value) -> rusqlite::Result<i
             }
             changed
         }
+        "order_payment" => conn.execute(
+            "INSERT OR IGNORE INTO order_payments (id, location_id, order_id, amount_kobo, method, user_id, note, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![s(d,"id"), s(d,"location_id"), s(d,"order_id"), i(d,"amount_kobo"), s(d,"method"), s(d,"user_id"), os(d,"note"), s(d,"created_at")],
+        )?,
         "audit" => conn.execute(
             "INSERT OR IGNORE INTO audit_log (id, location_id, user_id, action, entity, detail, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![s(d,"id"), s(d,"location_id"), os(d,"user_id"), s(d,"action"), os(d,"entity"), os(d,"detail"), s(d,"created_at")],
@@ -239,12 +245,14 @@ fn process_pull(conn: &Connection, since: &str) -> String {
     let orders = rows_to_json(conn, "SELECT * FROM orders WHERE updated_at > ?1", since).unwrap_or_default();
     let order_items = rows_to_json(conn, "SELECT oi.* FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.updated_at > ?1", since).unwrap_or_default();
     let movements = rows_to_json(conn, "SELECT * FROM stock_movements WHERE created_at > ?1", since).unwrap_or_default();
+    let payments = rows_to_json(conn, "SELECT * FROM order_payments WHERE created_at > ?1", since).unwrap_or_default();
     json!({
         "products": products,
         "users": users,
         "orders": orders,
         "order_items": order_items,
         "stock_movements": movements,
+        "order_payments": payments,
         "server_time": now_iso(),
     })
     .to_string()

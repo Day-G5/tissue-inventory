@@ -55,7 +55,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
 
   // Marker absent -> first run or an interrupted seed. Start from a clean slate.
   onStep("Preparing data…");
-  for (const t of ["order_items", "stock_movements", "orders", "products", "users"]) {
+  for (const t of ["order_payments", "order_items", "stock_movements", "orders", "products", "users"]) {
     await db.execute(`DELETE FROM ${t}`);
   }
 
@@ -74,6 +74,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
       pin_hash: await hashPassword(u.pin),
       active: 1,
       can_approve: 0,
+      can_stock: 0,
       created_at: now,
       updated_at: now,
     });
@@ -101,7 +102,7 @@ export async function seedIfEmpty(db: Database, onStep: StepFn = () => {}): Prom
     updated_at: now,
   }));
 
-  const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "can_approve", "created_at", "updated_at"];
+  const USER_COLS = ["id", "location_id", "full_name", "username", "role", "pin_hash", "active", "can_approve", "can_stock", "created_at", "updated_at"];
   const PRODUCT_COLS = ["id", "location_id", "name", "category", "sku", "brand", "item_code", "barcode", "unit_in_bundle", "vat_rate_bps", "cost_price_kobo", "sell_price_kobo", "low_stock_level", "qty_on_hand", "active", "created_at", "updated_at"];
 
   await insertMany(db, "users", USER_COLS, users.map((u) => USER_COLS.map((c) => (u as Record<string, unknown>)[c] ?? null)), 100);

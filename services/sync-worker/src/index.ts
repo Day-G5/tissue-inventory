@@ -130,12 +130,17 @@ sync.get("/pull", async (c) => {
     "SELECT * FROM stock_movements WHERE created_at > ? ORDER BY created_at",
   ).bind(since).all();
 
+  const payments = await c.env.DB.prepare(
+    "SELECT * FROM order_payments WHERE created_at > ? ORDER BY created_at",
+  ).bind(since).all();
+
   const res: PullResponse = {
     products: (products.results ?? []) as PullResponse["products"],
     users: (users.results ?? []) as PullResponse["users"],
     orders: (orders.results ?? []) as PullResponse["orders"],
     order_items: (orderItems.results ?? []) as PullResponse["order_items"],
     stock_movements: (movements.results ?? []) as PullResponse["stock_movements"],
+    order_payments: (payments.results ?? []) as PullResponse["order_payments"],
     server_time: new Date().toISOString(),
   };
   return c.json(res);
@@ -234,7 +239,7 @@ app.route("/reports", reports);
 // Dependency order for applying a push batch (mirrors the LAN hub).
 function entityRank(entity: SyncEvent["entity"]): number {
   const order: Record<SyncEvent["entity"], number> = {
-    user: 0, product: 1, order: 2, order_item: 3, stock_movement: 4, audit: 5,
+    user: 0, product: 1, order: 2, order_item: 3, stock_movement: 4, order_payment: 5, audit: 6,
   };
   return order[entity] ?? 9;
 }
@@ -246,13 +251,13 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       const d = ev.data;
       stmt = db
         .prepare(
-          "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, can_stock, created_at, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
             "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, " +
-            "role=excluded.role, pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at " +
+            "role=excluded.role, pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, can_stock=excluded.can_stock, updated_at=excluded.updated_at " +
             "WHERE excluded.updated_at > users.updated_at",
         )
-        .bind(d.id, d.location_id, d.full_name, d.username, d.role, d.pin_hash, d.active, d.can_approve, d.created_at, d.updated_at);
+        .bind(d.id, d.location_id, d.full_name, d.username, d.role, d.pin_hash, d.active, d.can_approve, d.can_stock, d.created_at, d.updated_at);
       break;
     }
     case "product": {
@@ -276,15 +281,16 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
       stmt = db
         .prepare(
           "INSERT INTO orders " +
-            "(id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+            "(id, location_id, order_no, customer_name, customer_phone, is_credit, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
             "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
+            "customer_phone=excluded.customer_phone, is_credit=excluded.is_credit, " +
             "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
             "released_by=excluded.released_by, updated_at=excluded.updated_at " +
             "WHERE (orders.status = 'pending' AND excluded.status <> 'pending') " +
             "OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
         )
-        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null, d.updated_at ?? "");
+        .bind(d.id, d.location_id, d.order_no, d.customer_name ?? null, d.customer_phone ?? null, d.is_credit ?? 0, d.user_id, d.status, d.subtotal_ex_vat_kobo, d.vat_kobo, d.total_kobo, d.payment_method ?? null, d.note ?? null, d.created_at, d.released_at ?? null, d.released_by ?? null, d.updated_at ?? "");
       break;
     }
     case "order_item": {
@@ -305,6 +311,15 @@ async function insertEvent(db: D1Database, ev: SyncEvent): Promise<number> {
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(d.id, d.location_id, d.product_id, d.type, d.qty_delta, d.unit_cost_kobo ?? null, d.reason ?? null, d.order_id ?? null, d.user_id, d.created_at);
+      break;
+    }
+    case "order_payment": {
+      const d = ev.data;
+      stmt = db
+        .prepare(
+          "INSERT OR IGNORE INTO order_payments (id, location_id, order_id, amount_kobo, method, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(d.id, d.location_id, d.order_id, d.amount_kobo, d.method, d.user_id, d.note ?? null, d.created_at);
       break;
     }
     case "audit": {

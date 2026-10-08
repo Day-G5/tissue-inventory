@@ -13,7 +13,14 @@ export interface ReceiveStockInput {
 
 /** Receive stock (data-entry). Writes an 'in' movement, bumps qty on hand, and
  *  records the cost onto the product (cost is entered when taking stock). */
+function assertCanStock(user: SessionUser): void {
+  if (user.role !== "admin" && !user.can_stock) {
+    throw new Error("You're not allowed to change stock — ask the admin to enable it.");
+  }
+}
+
 export async function receiveStock(db: Database, user: SessionUser, input: ReceiveStockInput): Promise<void> {
+  assertCanStock(user);
   if (input.qty <= 0) throw new Error("Quantity must be greater than zero.");
 
   const now = new Date().toISOString();
@@ -62,6 +69,7 @@ export interface RemoveStockInput {
 
 /** Non-sale removal (damage, returns, corrections). Writes an 'out' movement. */
 export async function removeStock(db: Database, user: SessionUser, input: RemoveStockInput): Promise<void> {
+  assertCanStock(user);
   if (input.qty <= 0) throw new Error("Quantity must be greater than zero.");
   if (!input.reason.trim()) throw new Error("A reason is required for stock-out.");
 

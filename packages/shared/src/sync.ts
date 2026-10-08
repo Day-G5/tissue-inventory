@@ -3,6 +3,7 @@ import {
   OrderSchema,
   OrderItemSchema,
   StockMovementSchema,
+  OrderPaymentSchema,
   AuditEntrySchema,
   ProductSchema,
   UserSchema,
@@ -17,6 +18,7 @@ export const SyncEventSchema = z.discriminatedUnion("entity", [
   z.object({ entity: z.literal("order"), data: OrderSchema }),
   z.object({ entity: z.literal("order_item"), data: OrderItemSchema }),
   z.object({ entity: z.literal("stock_movement"), data: StockMovementSchema }),
+  z.object({ entity: z.literal("order_payment"), data: OrderPaymentSchema }),
   z.object({ entity: z.literal("audit"), data: AuditEntrySchema }),
 ]);
 export type SyncEvent = z.infer<typeof SyncEventSchema>;
@@ -41,6 +43,7 @@ export const PullResponseSchema = z.object({
   orders: z.array(OrderSchema).default([]),
   order_items: z.array(OrderItemSchema).default([]),
   stock_movements: z.array(StockMovementSchema).default([]),
+  order_payments: z.array(OrderPaymentSchema).default([]),
   server_time: z.string(),
 });
 export type PullResponse = z.infer<typeof PullResponseSchema>;

@@ -22,8 +22,9 @@ export function buildReceiptHtml(
 ): string {
   const released = order.status === "released";
   const title = released ? "SALES RECEIPT" : "ORDER — FOR APPROVAL";
+  const payLabel = order.is_credit ? "CREDIT" : (order.payment_method ? order.payment_method.toUpperCase() : "");
   const statusBanner = released
-    ? `<div class="banner ok">RELEASED${order.payment_method ? " · " + esc(order.payment_method.toUpperCase()) : ""}</div>`
+    ? `<div class="banner ok">RELEASED${payLabel ? " · " + esc(payLabel) : ""}</div>`
     : `<div class="banner warn">PENDING APPROVAL — STOCK NOT YET RELEASED</div>`;
 
   const rows = items
@@ -82,6 +83,8 @@ export function buildReceiptHtml(
     <div><span>Order No.</span><span>${esc(order.order_no)}</span></div>
     <div><span>Date</span><span>${fmtDate(order.released_at ?? order.created_at)}</span></div>
     <div><span>Customer</span><span>${esc(order.customer_name ?? "—")}</span></div>
+    ${order.customer_phone ? `<div><span>Phone</span><span>${esc(order.customer_phone)}</span></div>` : ""}
+    ${order.is_credit ? `<div><span>Payment</span><span>Credit — on account</span></div>` : ""}
     <div><span>Served by</span><span>${esc(servedBy)}</span></div>
   </div>
   <table>

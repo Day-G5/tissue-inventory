@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
 import {
-  listStaff, addSalesperson, resetPin, updateStaff, setActive, setCanApprove,
+  listStaff, addSalesperson, resetPin, updateStaff, setActive, setCanApprove, setCanStock,
   MAX_SALESPEOPLE, type StaffRow,
 } from "../data/staff.js";
 
@@ -97,6 +97,11 @@ export function Staff({ db, user }: { db: Database; user: SessionUser }) {
                           s.can_approve
                             ? <button onClick={() => run(() => setCanApprove(db, user.id, s.id, false), "Self-approval turned off.")} className="text-amber-700 underline">Approvals: on</button>
                             : <button onClick={() => run(() => setCanApprove(db, user.id, s.id, true), "Self-approval turned on.")} className="text-gray-500 underline">Approvals: off</button>
+                        )}
+                        {s.role === "salesperson" && (
+                          s.can_stock
+                            ? <button onClick={() => run(() => setCanStock(db, user.id, s.id, false), "Stock access turned off.")} className="text-amber-700 underline">Stock: on</button>
+                            : <button onClick={() => run(() => setCanStock(db, user.id, s.id, true), "Stock access turned on.")} className="text-gray-500 underline">Stock: off</button>
                         )}
                         {s.role === "salesperson" && (
                           s.active

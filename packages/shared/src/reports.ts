@@ -14,6 +14,7 @@ export interface Range { start: string; end: string }
 export type ReportId =
   | "sales_summary" | "best_sellers" | "sales_by_staff" | "sales_by_category" | "sales_by_brand"
   | "sales_trend" | "staff_product" | "profit_margin" | "modified_prices"
+  | "debtors" | "credit_payments"
   | "stock_balance" | "low_stock" | "stock_movements" | "stock_received" | "removals"
   | "vat_report" | "audit_log";
 
@@ -30,6 +31,10 @@ export const REPORT_GROUPS: { group: string; items: { id: ReportId; label: strin
   { group: "Profit & pricing", items: [
     { id: "profit_margin", label: "Profit & margin" },
     { id: "modified_prices", label: "Modified-price / discount" },
+  ]},
+  { group: "Credit", items: [
+    { id: "debtors", label: "Debtors (outstanding credit)" },
+    { id: "credit_payments", label: "Credit payments received" },
   ]},
   { group: "Stock", items: [
     { id: "stock_balance", label: "Stock balance" },
@@ -52,28 +57,56 @@ export function isValidReportId(id: string): id is ReportId {
   return id in REPORT_LABELS;
 }
 
-/** Stock balance & low-stock are live snapshots; the date range doesn't apply. */
+/** Stock balance, low-stock and debtors are live snapshots; no date range. */
 export function reportUsesRange(id: ReportId): boolean {
-  return id !== "stock_balance" && id !== "low_stock";
+  return id !== "stock_balance" && id !== "low_stock" && id !== "debtors";
 }
 
 // ---- data queries (one source of truth; SALES = released orders in range) ----
 const SALES = "status = 'released' AND released_at BETWEEN ? AND ?";
 
-interface SalesSummaryRow { n: number; total: number; sub: number; vat: number; cash: number; transfer: number; pos: number }
+interface SalesSummaryRow { n: number; total: number; sub: number; vat: number; cash: number; transfer: number; pos: number; credit: number }
 async function salesSummary(q: QueryFn, r: Range): Promise<SalesSummaryRow> {
   const rows = await q(
     `SELECT COUNT(*) AS n,
             COALESCE(SUM(total_kobo),0) AS total,
             COALESCE(SUM(subtotal_ex_vat_kobo),0) AS sub,
             COALESCE(SUM(vat_kobo),0) AS vat,
-            COALESCE(SUM(CASE WHEN payment_method IS NULL OR payment_method='cash' THEN total_kobo END),0) AS cash,
-            COALESCE(SUM(CASE WHEN payment_method='transfer' THEN total_kobo END),0) AS transfer,
-            COALESCE(SUM(CASE WHEN payment_method='pos' THEN total_kobo END),0) AS pos
+            COALESCE(SUM(CASE WHEN is_credit=0 AND (payment_method IS NULL OR payment_method='cash') THEN total_kobo END),0) AS cash,
+            COALESCE(SUM(CASE WHEN is_credit=0 AND payment_method='transfer' THEN total_kobo END),0) AS transfer,
+            COALESCE(SUM(CASE WHEN is_credit=0 AND payment_method='pos' THEN total_kobo END),0) AS pos,
+            COALESCE(SUM(CASE WHEN is_credit=1 THEN total_kobo END),0) AS credit
      FROM orders WHERE ${SALES}`,
     [r.start, r.end],
   );
-  return rows[0] ?? { n: 0, total: 0, sub: 0, vat: 0, cash: 0, transfer: 0, pos: 0 };
+  return rows[0] ?? { n: 0, total: 0, sub: 0, vat: 0, cash: 0, transfer: 0, pos: 0, credit: 0 };
+}
+
+interface DebtorReportRow { customer_name: string | null; customer_phone: string | null; order_no: string; created_at: string; total_kobo: number; paid_kobo: number; outstanding_kobo: number; staff: string | null }
+async function debtors(q: QueryFn): Promise<DebtorReportRow[]> {
+  const paid = "COALESCE((SELECT SUM(amount_kobo) FROM order_payments p WHERE p.order_id = o.id),0)";
+  return q(
+    `SELECT o.customer_name, o.customer_phone, o.order_no, o.created_at, o.total_kobo,
+            u.full_name AS staff,
+            ${paid} AS paid_kobo,
+            (o.total_kobo - ${paid}) AS outstanding_kobo
+     FROM orders o LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.is_credit = 1 AND o.status = 'released' AND (o.total_kobo - ${paid}) > 0
+     ORDER BY outstanding_kobo DESC`,
+  );
+}
+
+interface CreditPaymentRow { created_at: string; order_no: string; customer_name: string | null; amount_kobo: number; method: string; staff: string | null }
+async function creditPayments(q: QueryFn, r: Range): Promise<CreditPaymentRow[]> {
+  return q(
+    `SELECT p.created_at, o.order_no, o.customer_name, p.amount_kobo, p.method, u.full_name AS staff
+     FROM order_payments p
+     JOIN orders o ON o.id = p.order_id
+     LEFT JOIN users u ON u.id = p.user_id
+     WHERE p.created_at BETWEEN ? AND ?
+     ORDER BY p.created_at DESC`,
+    [r.start, r.end],
+  );
 }
 
 interface StaffSalesRow { user_id: string; full_name: string; n: number; total: number; cash: number; transfer: number; pos: number }
@@ -247,7 +280,9 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
           ["— Cash", naira(s.cash), pct(s.cash, s.total)],
           ["— Transfer", naira(s.transfer), pct(s.transfer, s.total)],
           ["— POS", naira(s.pos), pct(s.pos, s.total)],
+          ["— Credit (on account)", naira(s.credit), pct(s.credit, s.total)],
         ],
+        note: s.credit > 0 ? "Credit = goods sold on account this period; money collected shows in 'Credit payments received'." : undefined,
       };
     }
     case "vat_report": {
@@ -320,6 +355,26 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
         }),
         footer: ["Total", "", naira(totRev), naira(totCost), naira(totProfit), pct(totProfit, totRev)],
         note: "Cost is the weighted-average purchase cost locked onto each sale when it was approved, so these profits don't change when you rebuy at a new price.",
+      };
+    }
+    case "debtors": {
+      const rows = await debtors(q);
+      const tot = rows.reduce((a, x) => a + x.outstanding_kobo, 0);
+      return {
+        columns: [{ label: "Customer" }, { label: "Phone" }, { label: "Order" }, { label: "Total", right: true }, { label: "Paid", right: true }, { label: "Owing", right: true }, { label: "Staff" }],
+        rows: rows.map((x) => [x.customer_name ?? "—", x.customer_phone ?? "—", x.order_no, naira(x.total_kobo), naira(x.paid_kobo), naira(x.outstanding_kobo), x.staff ?? "—"]),
+        footer: ["Total owing", "", "", "", "", naira(tot), ""],
+        note: rows.length === 0 ? "No outstanding credit — everyone's cleared." : undefined,
+      };
+    }
+    case "credit_payments": {
+      const rows = await creditPayments(q, r);
+      const tot = rows.reduce((a, x) => a + x.amount_kobo, 0);
+      return {
+        columns: [{ label: "Date" }, { label: "Order" }, { label: "Customer" }, { label: "Amount", right: true }, { label: "Method" }, { label: "Taken by" }],
+        rows: rows.map((x) => [fmtDateTime(x.created_at), x.order_no, x.customer_name ?? "—", naira(x.amount_kobo), x.method, x.staff ?? "—"]),
+        footer: ["Total received", "", "", naira(tot), "", ""],
+        note: rows.length === 0 ? "No credit payments in this range." : undefined,
       };
     }
     case "modified_prices": {

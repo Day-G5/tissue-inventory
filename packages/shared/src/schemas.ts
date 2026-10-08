@@ -21,6 +21,8 @@ export const UserSchema = z.object({
   // Salesperson may approve/release their own orders (admin-granted). Default 0
   // tolerates rows/payloads from before this field existed.
   can_approve: boolInt.default(0),
+  // Salesperson may receive/remove stock (admin-granted). Default 0.
+  can_stock: boolInt.default(0),
   created_at: ts,
   updated_at: ts,
 });
@@ -53,6 +55,9 @@ export const OrderSchema = z.object({
   location_id: id,
   order_no: z.string().min(1),
   customer_name: z.string().nullable().optional(),
+  customer_phone: z.string().nullable().optional(),
+  // Sold on credit (accounts receivable): paid down via order_payments.
+  is_credit: boolInt.default(0),
   user_id: id,
   status: z.enum(ORDER_STATUSES),
   subtotal_ex_vat_kobo: kobo,
@@ -78,6 +83,19 @@ export const OrderItemSchema = z.object({
   line_total_kobo: kobo,
 });
 export type OrderItem = z.infer<typeof OrderItemSchema>;
+
+// A payment against a credit order (append-only; a sale can have several).
+export const OrderPaymentSchema = z.object({
+  id,
+  location_id: id,
+  order_id: id,
+  amount_kobo: kobo,
+  method: z.enum(PAYMENT_METHODS),
+  user_id: id,
+  note: z.string().nullable().optional(),
+  created_at: ts,
+});
+export type OrderPayment = z.infer<typeof OrderPaymentSchema>;
 
 export const StockMovementSchema = z.object({
   id,

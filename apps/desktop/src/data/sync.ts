@@ -10,6 +10,7 @@ import {
   OrderItemSchema,
   ProductSchema,
   StockMovementSchema,
+  OrderPaymentSchema,
   UserSchema,
   type SyncEvent,
   type Product,
@@ -17,6 +18,7 @@ import {
   type Order,
   type OrderItem,
   type StockMovement,
+  type OrderPayment,
 } from "@tissue/shared";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
@@ -127,6 +129,7 @@ export async function pullOnce(db: Database): Promise<PullResult> {
   add(await applyEach(arr("orders"), OrderSchema, (o) => upsertOrder(db, o), "order"));
   add(await applyEach(arr("order_items"), OrderItemSchema, (it) => insertOrderItem(db, it), "order_item"));
   add(await applyEach(arr("stock_movements"), StockMovementSchema, (m) => applyPulledMovement(db, m), "stock_movement"));
+  add(await applyEach(arr("order_payments"), OrderPaymentSchema, (p) => insertOrderPayment(db, p), "order_payment"));
 
   await setState(db, "last_pull_at", serverTime);
   return totals;
@@ -161,14 +164,24 @@ async function applyEach<T>(
 // Orders: last-write-wins on updated_at (status flows pending -> released/cancelled).
 async function upsertOrder(db: Database, o: Order): Promise<number> {
   const res = await db.execute(
-    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+    "INSERT INTO orders (id, location_id, order_no, customer_name, customer_phone, is_credit, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET status=excluded.status, customer_name=excluded.customer_name, " +
+      "customer_phone=excluded.customer_phone, is_credit=excluded.is_credit, " +
       "payment_method=excluded.payment_method, note=excluded.note, released_at=excluded.released_at, " +
       "released_by=excluded.released_by, updated_at=excluded.updated_at " +
       "WHERE (orders.status = 'pending' AND excluded.status <> 'pending') " +
       "OR (excluded.updated_at > orders.updated_at AND NOT (excluded.status = 'pending' AND orders.status <> 'pending'))",
-    [o.id, o.location_id, o.order_no, o.customer_name ?? null, o.user_id, o.status, o.subtotal_ex_vat_kobo, o.vat_kobo, o.total_kobo, o.payment_method ?? null, o.note ?? null, o.created_at, o.released_at ?? null, o.released_by ?? null, o.updated_at ?? ""],
+    [o.id, o.location_id, o.order_no, o.customer_name ?? null, o.customer_phone ?? null, o.is_credit ?? 0, o.user_id, o.status, o.subtotal_ex_vat_kobo, o.vat_kobo, o.total_kobo, o.payment_method ?? null, o.note ?? null, o.created_at, o.released_at ?? null, o.released_by ?? null, o.updated_at ?? ""],
+  );
+  return res.rowsAffected ?? 0;
+}
+
+// Order payments are append-only; insert-or-ignore is idempotent.
+async function insertOrderPayment(db: Database, p: OrderPayment): Promise<number> {
+  const res = await db.execute(
+    "INSERT OR IGNORE INTO order_payments (id, location_id, order_id, amount_kobo, method, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [p.id, p.location_id, p.order_id, p.amount_kobo, p.method, p.user_id, p.note ?? null, p.created_at],
   );
   return res.rowsAffected ?? 0;
 }
@@ -214,12 +227,12 @@ async function upsertProduct(db: Database, p: Product): Promise<number> {
 
 async function upsertUser(db: Database, u: User): Promise<number> {
   const res = await db.execute(
-    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, created_at, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+    "INSERT INTO users (id, location_id, full_name, username, role, pin_hash, active, can_approve, can_stock, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET full_name=excluded.full_name, username=excluded.username, role=excluded.role, " +
-      "pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, updated_at=excluded.updated_at " +
+      "pin_hash=excluded.pin_hash, active=excluded.active, can_approve=excluded.can_approve, can_stock=excluded.can_stock, updated_at=excluded.updated_at " +
       "WHERE excluded.updated_at > users.updated_at",
-    [u.id, u.location_id, u.full_name, u.username, u.role, u.pin_hash, u.active, u.can_approve, u.created_at, u.updated_at],
+    [u.id, u.location_id, u.full_name, u.username, u.role, u.pin_hash, u.active, u.can_approve, u.can_stock, u.created_at, u.updated_at],
   );
   return res.rowsAffected ?? 0;
 }

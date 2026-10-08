@@ -20,6 +20,7 @@ export const SYNC_ENTITIES = [
   "order",
   "order_item",
   "stock_movement",
+  "order_payment",
   "audit",
 ] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];

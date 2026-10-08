@@ -26,7 +26,9 @@ export interface CartLine {
 
 export interface RaiseOrderInput {
   customer_name?: string | null;
+  customer_phone?: string | null;
   payment_method?: PaymentMethod | null;
+  is_credit?: boolean; // sold on credit (paid down via order_payments)
   note?: string | null;
   lines: CartLine[];
 }
@@ -83,6 +85,8 @@ export async function raiseOrder(
     location_id: DEFAULT_LOCATION_ID,
     order_no: orderNo,
     customer_name: input.customer_name?.trim() || null,
+    customer_phone: input.customer_phone?.trim() || null,
+    is_credit: input.is_credit ? 1 : 0,
     user_id: user.id,
     status: "pending",
     subtotal_ex_vat_kobo: totals.subtotalExKobo,
@@ -97,10 +101,10 @@ export async function raiseOrder(
   };
 
   await db.execute(
-    "INSERT INTO orders (id, location_id, order_no, customer_name, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO orders (id, location_id, order_no, customer_name, customer_phone, is_credit, user_id, status, subtotal_ex_vat_kobo, vat_kobo, total_kobo, payment_method, note, created_at, released_at, released_by, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [
-      order.id, order.location_id, order.order_no, order.customer_name, order.user_id, order.status,
+      order.id, order.location_id, order.order_no, order.customer_name, order.customer_phone, order.is_credit, order.user_id, order.status,
       order.subtotal_ex_vat_kobo, order.vat_kobo, order.total_kobo,
       order.payment_method, order.note, order.created_at, null, null, order.updated_at,
     ],
