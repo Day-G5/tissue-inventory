@@ -13,9 +13,8 @@ async function localDbPath(db: Database): Promise<string> {
   return p;
 }
 
-async function hubToken(db: Database): Promise<string> {
-  return ((await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN).trim();
-}
+// The shared sync secret is a build-time value (.env), the same on every device.
+const hubToken = (): string => DEFAULT_DEVICE_TOKEN.trim();
 
 /** Where the hub bridges shop data to (and pulls cloud changes from). */
 export async function getCloudUrl(db: Database): Promise<string> {
@@ -31,7 +30,7 @@ export async function setCloudUrl(db: Database, url: string): Promise<void> {
  *  laptops keep pointing at this hub over the LAN; only the hub talks to cloud. */
 export async function enableHub(db: Database): Promise<string> {
   const url = await invoke<string>("hub_start", {
-    port: HUB_PORT, dbPath: await localDbPath(db), token: await hubToken(db),
+    port: HUB_PORT, dbPath: await localDbPath(db), token: hubToken(),
   });
   await setState(db, "is_hub", "1");
   await setState(db, "api_url", await getCloudUrl(db));
@@ -50,7 +49,7 @@ export async function startHubIfConfigured(db: Database): Promise<void> {
   if ((await getState(db, "is_hub")) !== "1") return;
   try {
     await invoke<string>("hub_start", {
-      port: HUB_PORT, dbPath: await localDbPath(db), token: await hubToken(db),
+      port: HUB_PORT, dbPath: await localDbPath(db), token: hubToken(),
     });
   } catch (e) {
     console.error("hub auto-start failed:", e);

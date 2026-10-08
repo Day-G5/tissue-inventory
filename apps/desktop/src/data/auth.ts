@@ -1,5 +1,10 @@
 import type { Database } from "./db.js";
-import { verifyPassword, type Role } from "@tissue/shared";
+import { enqueue } from "./outbox.js";
+import { writeAudit } from "./audit.js";
+import { nextUpdatedAt } from "../lib/time.js";
+import { verifyPassword, hashPassword, type Role, type User } from "@tissue/shared";
+
+export const MIN_PASSWORD = 6;
 
 export interface SessionUser {
   id: string;
@@ -35,4 +40,31 @@ export async function loginByUsername(
     role: row.role,
     can_approve: row.can_approve ? 1 : 0,
   };
+}
+
+/** Let the signed-in user change their own password (admin or salesperson).
+ *  Requires the current password, so a passer-by can't change it. Syncs the new
+ *  credential to the other devices and records the change in the audit log. */
+export async function changeOwnPassword(
+  db: Database,
+  userId: string,
+  current: string,
+  next: string,
+): Promise<void> {
+  if (next.length < MIN_PASSWORD) throw new Error(`New password must be at least ${MIN_PASSWORD} characters.`);
+  const rows = await db.select<{ pin_hash: string; updated_at: string }[]>(
+    "SELECT pin_hash, updated_at FROM users WHERE id = ?",
+    [userId],
+  );
+  const row = rows[0];
+  if (!row) throw new Error("Account not found.");
+  if (!(await verifyPassword(current, row.pin_hash))) throw new Error("Current password is incorrect.");
+
+  const hash = await hashPassword(next);
+  await db.execute("UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?", [
+    hash, nextUpdatedAt(row.updated_at), userId,
+  ]);
+  const full = await db.select<User[]>("SELECT * FROM users WHERE id = ?", [userId]);
+  if (full[0]) await enqueue(db, "user", full[0]);
+  await writeAudit(db, userId, "user.change_password", "users", userId);
 }

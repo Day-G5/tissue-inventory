@@ -15,6 +15,7 @@ import { Products } from "./screens/Products.js";
 import { Reports } from "./screens/Reports.js";
 import { Staff } from "./screens/Staff.js";
 import { Settings } from "./screens/Settings.js";
+import { ChangePasswordModal } from "./components/ChangePassword.js";
 import { BUSINESS_NAME } from "./config.js";
 
 type Tab = "sell" | "stock" | "receipts" | "lookup" | "myreport" | "products" | "reports" | "staff" | "settings";
@@ -42,6 +43,7 @@ export function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [tab, setTab] = useState<Tab>("sell");
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [sync, setSync] = useState<{ status: SyncStatus; pending: number; detail?: string }>({ status: "idle", pending: 0 });
   const [isHub, setIsHub] = useState(false);
 
@@ -108,9 +110,14 @@ export function App() {
           )}
           <SyncBadge status={sync.status} pending={sync.pending} detail={sync.detail} />
           <span className="opacity-90">{user.full_name} · {user.role}</span>
+          <button onClick={() => setShowPassword(true)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Password</button>
           <button onClick={() => setConfirmLogout(true)} className="rounded bg-white/15 px-2 py-1 hover:bg-white/25">Sign out</button>
         </div>
       </header>
+
+      {showPassword && (
+        <ChangePasswordModal db={db} userId={user.id} onClose={() => setShowPassword(false)} />
+      )}
 
       {confirmLogout && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

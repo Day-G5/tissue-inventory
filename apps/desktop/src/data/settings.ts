@@ -15,9 +15,11 @@ export interface SyncConfig {
   deviceToken: string;
 }
 
-/** Sync endpoint + device token, overridable per-device via sync_state. */
+/** Sync endpoint (overridable per-device via sync_state) + the device token.
+ *  The token is a BUILD-TIME secret (from .env) shared by all devices on the
+ *  same build — never persisted per-device, so rotating it just needs a rebuild
+ *  and can't be left stale in one laptop's database. */
 export async function getSyncConfig(db: Database): Promise<SyncConfig> {
   const apiUrl = (await getState(db, "api_url")) ?? DEFAULT_API_URL;
-  const deviceToken = (await getState(db, "device_token")) ?? DEFAULT_DEVICE_TOKEN;
-  return { apiUrl, deviceToken };
+  return { apiUrl, deviceToken: DEFAULT_DEVICE_TOKEN };
 }

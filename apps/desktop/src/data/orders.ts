@@ -4,6 +4,7 @@ import { enqueue } from "./outbox.js";
 import { writeAudit } from "./audit.js";
 import { nextUpdatedAt } from "../lib/time.js";
 import { avgPurchaseCost } from "./costing.js";
+import { getState, setState } from "./settings.js";
 import {
   uuidv7,
   DEFAULT_LOCATION_ID,
@@ -37,11 +38,25 @@ export interface OrderWithItems {
   releasedByName: string | null; // admin who approved/released it (null until released)
 }
 
-/** Next order number for today, e.g. TMS-20261001-0003. */
+// A short code unique to this device, so order numbers don't collide between
+// laptops that both number orders locally (and offline). Generated once and
+// kept in sync_state. Unambiguous alphabet (no 0/O/1/I).
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+async function deviceCode(db: Database): Promise<string> {
+  let code = await getState(db, "device_code");
+  if (!code) {
+    code = Array.from({ length: 2 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join("");
+    await setState(db, "device_code", code);
+  }
+  return code;
+}
+
+/** Next order number for today, e.g. TMS-20261001-A7-0003. The device code keeps
+ *  numbers unique across laptops; the sequence is per-device per-day. */
 async function nextOrderNo(db: Database): Promise<string> {
   const d = new Date();
   const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-  const prefix = `TMS-${ymd}-`;
+  const prefix = `TMS-${ymd}-${await deviceCode(db)}-`;
   const rows = await db.select<{ n: number }[]>(
     "SELECT COUNT(*) AS n FROM orders WHERE order_no LIKE ?",
     [`${prefix}%`],
