@@ -1,0 +1,17 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="72" y1="72" x2="952" y2="952" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#10597e"/>
+      <stop offset="1" stop-color="#0b3d5c"/>
+    </linearGradient>
+  </defs>
+  <!-- App tile -->
+  <rect x="72" y="72" width="880" height="880" rx="196" fill="url(#bg)"/>
+  <!-- Inventory package -->
+  <rect x="312" y="372" width="400" height="360" rx="40" fill="#ffffff"/>
+  <!-- Box flap seams -->
+  <path d="M312 470 H712" stroke="#0b3d5c" stroke-width="20" stroke-linecap="round"/>
+  <path d="M512 372 V470" stroke="#0b3d5c" stroke-width="20" stroke-linecap="round"/>
+  <!-- Label -->
+  <rect x="449" y="545" width="126" height="92" rx="16" fill="#10597e"/>
+</svg>
