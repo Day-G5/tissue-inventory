@@ -7,6 +7,8 @@ import {
   LoginRequestSchema,
   verifyPassword,
   buildReport,
+  salesOrders,
+  topProducts,
   isValidReportId,
   type PushResponse,
   type PullResponse,
@@ -219,6 +221,36 @@ reports.get("/table/:id", async (c) => {
   };
   const table = await buildReport(query, id, { start: from, end: to });
   return c.json(table);
+});
+
+// Order-grouped sales detail (real checkouts with their line items) — powers
+// the dashboard's expandable Sales-detail view + its printable detailed log.
+reports.get("/sales-orders", async (c) => {
+  const from = c.req.query("from") ?? "1970-01-01T00:00:00.000Z";
+  const to = c.req.query("to") ?? new Date().toISOString();
+  const query: QueryFn = async (sql, params = []) => {
+    const stmt = c.env.DB.prepare(sql);
+    const bound = params.length ? stmt.bind(...(params as unknown[])) : stmt;
+    const res = await bound.all();
+    return (res.results ?? []) as Record<string, unknown>[];
+  };
+  const orders = await salesOrders(query, { start: from, end: to });
+  return c.json({ from, to, orders });
+});
+
+// Top-selling products (structured) — powers the dashboard's top-seller cards,
+// compare-periods and mix chart.
+reports.get("/top-sellers", async (c) => {
+  const from = c.req.query("from") ?? "1970-01-01T00:00:00.000Z";
+  const to = c.req.query("to") ?? new Date().toISOString();
+  const query: QueryFn = async (sql, params = []) => {
+    const stmt = c.env.DB.prepare(sql);
+    const bound = params.length ? stmt.bind(...(params as unknown[])) : stmt;
+    const res = await bound.all();
+    return (res.results ?? []) as Record<string, unknown>[];
+  };
+  const products = await topProducts(query, { start: from, end: to });
+  return c.json({ from, to, products });
 });
 
 // Daily stock-balance report.

@@ -124,8 +124,9 @@ async function salesByStaff(q: QueryFn, r: Range): Promise<StaffSalesRow[]> {
   );
 }
 
-interface ProductSalesRow { id: string; name: string; brand: string | null; qty: number; revenue: number }
-async function topProducts(q: QueryFn, r: Range): Promise<ProductSalesRow[]> {
+export interface ProductSalesRow { id: string; name: string; brand: string | null; qty: number; revenue: number }
+/** Products ranked by revenue (ex-VAT) over a range. Shared by the dashboards' top-seller cards + mix chart. */
+export async function topProducts(q: QueryFn, r: Range): Promise<ProductSalesRow[]> {
   return q(
     `SELECT p.id, p.name, p.brand, COALESCE(SUM(oi.qty),0) AS qty, COALESCE(SUM(oi.line_total_kobo),0) AS revenue
      FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
@@ -133,6 +134,83 @@ async function topProducts(q: QueryFn, r: Range): Promise<ProductSalesRow[]> {
      GROUP BY p.id ORDER BY revenue DESC`,
     [r.start, r.end],
   );
+}
+
+// ---- order-grouped sales detail (one checkout = one real order, with its lines) ----
+export interface SalesOrderLine { product: string; qty: number; unit_price_kobo: number; line_total_kobo: number; modified: boolean }
+export interface SalesOrder {
+  order_no: string;
+  released_at: string;
+  staff: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  payment_method: string | null;
+  is_credit: boolean;
+  total_kobo: number;
+  subtotal_ex_vat_kobo: number;
+  vat_kobo: number;
+  lines: SalesOrderLine[];
+}
+
+/**
+ * Released orders in range, each with its line items — the detailed sales log.
+ * Unlike a time-gap heuristic, these are the shop's real checkouts (order_no +
+ * order_items), so the grouping is exact. Newest first.
+ */
+export async function salesOrders(q: QueryFn, r: Range): Promise<SalesOrder[]> {
+  const orders = await q(
+    `SELECT o.id, o.order_no, o.released_at, o.customer_name, o.customer_phone,
+            o.payment_method, o.is_credit, o.total_kobo, o.subtotal_ex_vat_kobo, o.vat_kobo,
+            u.full_name AS staff
+     FROM orders o LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.${SALES}
+     ORDER BY o.released_at DESC`,
+    [r.start, r.end],
+  );
+  if (orders.length === 0) return [];
+  const items = await q(
+    `SELECT oi.order_id, p.name AS product, oi.qty, oi.unit_price_kobo, oi.line_total_kobo,
+            p.sell_price_kobo
+     FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       JOIN products p ON p.id = oi.product_id
+     WHERE o.${SALES}`,
+    [r.start, r.end],
+  );
+  const byOrder = new Map<string, SalesOrderLine[]>();
+  for (const it of items) {
+    const list = byOrder.get(it.order_id) ?? [];
+    list.push({
+      product: it.product,
+      qty: it.qty,
+      unit_price_kobo: it.unit_price_kobo,
+      line_total_kobo: it.line_total_kobo,
+      modified: it.unit_price_kobo !== it.sell_price_kobo,
+    });
+    byOrder.set(it.order_id, list);
+  }
+  return orders.map((o) => ({
+    order_no: o.order_no,
+    released_at: o.released_at,
+    staff: o.staff ?? null,
+    customer_name: o.customer_name ?? null,
+    customer_phone: o.customer_phone ?? null,
+    payment_method: o.payment_method ?? null,
+    is_credit: !!o.is_credit,
+    total_kobo: o.total_kobo,
+    subtotal_ex_vat_kobo: o.subtotal_ex_vat_kobo,
+    vat_kobo: o.vat_kobo,
+    lines: byOrder.get(o.id) ?? [],
+  }));
+}
+
+/** Human label for how an order was paid (credit shows as such). */
+export function orderPaymentLabel(o: Pick<SalesOrder, "is_credit" | "payment_method">): string {
+  if (o.is_credit) return "Credit";
+  const m = (o.payment_method ?? "cash").toLowerCase();
+  if (m === "pos") return "POS";
+  if (m === "transfer") return "Transfer";
+  return "Cash";
 }
 
 interface GroupSalesRow { label: string; qty: number; revenue: number }
@@ -459,7 +537,43 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
 }
 
-/** Render a report table as a standalone printable HTML document. */
+/** Brand accent used across printed documents (Timsur Farms deep blue). */
+export const REPORT_BRAND = "#0b3d5c";
+
+/** Shared print stylesheet so every report document reads as one system. */
+function docCss(): string {
+  return `
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color:#111; margin:0; padding:20px; font-size:11pt; line-height:1.45; }
+  .doc-head { border-bottom:3px solid ${REPORT_BRAND}; padding-bottom:10px; margin-bottom:14px; }
+  .doc-head .brand { color:${REPORT_BRAND}; font-size:13pt; font-weight:700; letter-spacing:.3px; }
+  h1 { font-size:17pt; margin:4px 0 2px; }
+  .meta { color:#444; font-size:9.5pt; margin:2px 0; }
+  h2 { font-size:12pt; margin:20px 0 8px; padding-bottom:4px; border-bottom:2px solid ${REPORT_BRAND}; color:${REPORT_BRAND}; }
+  h3 { font-size:11pt; margin:14px 0 6px; }
+  table { width:100%; border-collapse:collapse; font-size:10pt; margin:8px 0 16px; }
+  th, td { padding:6px 8px; border:1px solid #cfd8dd; text-align:left; vertical-align:top; }
+  th { background:#eaf1f5; font-weight:600; }
+  th.num, td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  thead th { border-bottom:2px solid ${REPORT_BRAND}; }
+  tfoot td { border-top:2px solid ${REPORT_BRAND}; font-weight:bold; background:#f6fafc; }
+  .summary-box { margin:10px 0 4px; padding:4px 0; }
+  .summary-box table { margin:0; }
+  .tx-block { page-break-inside:avoid; margin-bottom:16px; }
+  .tx-meta { font-size:9pt; color:#444; margin:0 0 6px; }
+  .pill { display:inline-block; border-radius:999px; padding:1px 7px; font-size:8pt; font-weight:700; text-transform:uppercase; background:#fef3c7; color:#92400e; }
+  .note { color:#666; font-size:9pt; margin-top:8px; }
+  .foot { margin-top:22px; padding-top:10px; border-top:1px solid #bbb; text-align:center; color:#888; font-size:8.5pt; }
+  @media print { body { padding:10mm; } .tx-block { page-break-inside:avoid; } }`;
+}
+
+function generatedStamp(): string {
+  return new Date().toLocaleString("en-NG", {
+    weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit",
+  });
+}
+
+/** Render a report table as a standalone printable HTML document (branded). */
 export function reportToHtml(businessName: string, title: string, subtitle: string, t: ReportTable): string {
   const head = t.columns.map((c) => `<th class="${c.right ? "num" : ""}">${esc(c.label)}</th>`).join("");
   const body = t.rows.length
@@ -468,24 +582,112 @@ export function reportToHtml(businessName: string, title: string, subtitle: stri
   const foot = t.footer
     ? `<tfoot><tr>${t.footer.map((cell, i) => `<td class="${t.columns[i]?.right ? "num" : ""}">${esc(cell)}</td>`).join("")}</tr></tfoot>`
     : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
-<style>
-  body { font-family: "Segoe UI", system-ui, sans-serif; color:#111; margin:0; padding:16px; }
-  h1 { font-size:18px; margin:0; } .sub { color:#555; font-size:12px; margin:2px 0 12px; }
-  table { width:100%; border-collapse:collapse; font-size:12px; }
-  th, td { padding:5px 6px; border-bottom:1px solid #ddd; text-align:left; }
-  th.num, td.num { text-align:right; }
-  thead th { border-bottom:2px solid #333; }
-  tfoot td { border-top:2px solid #333; font-weight:bold; }
-  .note { color:#777; font-size:11px; margin-top:10px; }
-  .foot { text-align:center; color:#888; font-size:10px; margin-top:16px; }
-  @media print { body { padding:0; } }
-</style></head><body>
-  <h1>${esc(businessName)} — ${esc(title)}</h1>
-  <div class="sub">${esc(subtitle)}</div>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(businessName)} — ${esc(title)}</title>
+<style>${docCss()}</style></head><body>
+  <div class="doc-head">
+    <div class="brand">${esc(businessName)}</div>
+    <h1>${esc(title)}</h1>
+    <p class="meta">${esc(subtitle)}</p>
+    <p class="meta">Document generated: ${esc(generatedStamp())}</p>
+  </div>
   <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody>${foot}</table>
   ${t.note ? `<div class="note">${esc(t.note)}</div>` : ""}
-  <div class="foot">Generated ${esc(new Date().toLocaleString("en-NG"))}</div>
+  <div class="foot">${esc(businessName)} · printed report — use your browser's Print → Save as PDF to archive.</div>
+</body></html>`;
+}
+
+/**
+ * Detailed sales log as a printable document: a day/period summary box, a
+ * transaction index, then one detail block per real order (page-break-safe).
+ * Mirrors the shop's receipts so the admin can file an exact paper trail.
+ */
+export function salesOrdersToHtml(businessName: string, rangeLabel: string, orders: SalesOrder[]): string {
+  const lineRows = orders.reduce((n, o) => n + o.lines.length, 0);
+  const units = orders.reduce((n, o) => n + o.lines.reduce((s, l) => s + l.qty, 0), 0);
+  const gross = orders.reduce((n, o) => n + o.total_kobo, 0);
+  const vat = orders.reduce((n, o) => n + o.vat_kobo, 0);
+  const sumBy = (pred: (o: SalesOrder) => boolean) => orders.filter(pred).reduce((n, o) => n + o.total_kobo, 0);
+  const cash = sumBy((o) => !o.is_credit && (o.payment_method == null || o.payment_method === "cash"));
+  const transfer = sumBy((o) => !o.is_credit && o.payment_method === "transfer");
+  const pos = sumBy((o) => !o.is_credit && o.payment_method === "pos");
+  const credit = sumBy((o) => o.is_credit);
+
+  const indexRows = orders
+    .map((o, i) => `
+      <tr>
+        <td class="num">${i + 1}</td>
+        <td>${esc(o.order_no)}</td>
+        <td>${esc(fmtDateTime(o.released_at))}</td>
+        <td>${esc(o.staff ?? "—")}</td>
+        <td>${esc(orderPaymentLabel(o))}${o.customer_name ? ` · ${esc(o.customer_name)}` : ""}</td>
+        <td class="num">${o.lines.length}</td>
+        <td class="num">${naira(o.total_kobo)}</td>
+      </tr>`)
+    .join("");
+
+  const detailBlocks = orders
+    .map((o, i) => {
+      const rows = o.lines
+        .map((l, li) => `
+          <tr>
+            <td class="num">${li + 1}</td>
+            <td>${esc(l.product)}${l.modified ? ' <span class="pill">Mod</span>' : ""}</td>
+            <td class="num">${l.qty}</td>
+            <td class="num">${naira(l.unit_price_kobo)}</td>
+            <td class="num">${naira(l.line_total_kobo)}</td>
+          </tr>`)
+        .join("");
+      const who = [o.staff ? `Sold by ${esc(o.staff)}` : null,
+        o.customer_name ? `Customer ${esc(o.customer_name)}${o.customer_phone ? ` (${esc(o.customer_phone)})` : ""}` : null]
+        .filter(Boolean).join(" · ");
+      return `
+        <section class="tx-block">
+          <h3>#${i + 1} — Order ${esc(o.order_no)} · ${esc(fmtDateTime(o.released_at))}</h3>
+          <p class="tx-meta">${esc(orderPaymentLabel(o))}${who ? ` · ${who}` : ""}
+            &nbsp;|&nbsp; Lines: ${o.lines.length} &nbsp;|&nbsp; Order total: <strong>${naira(o.total_kobo)}</strong></p>
+          <table>
+            <thead><tr><th class="num">#</th><th>Product</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Line total</th></tr></thead>
+            <tbody>${rows || `<tr><td colspan="5" style="color:#888">No line items recorded.</td></tr>`}</tbody>
+          </table>
+        </section>`;
+    })
+    .join("");
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(businessName)} — Sales detail</title>
+<style>${docCss()}</style></head><body>
+  <div class="doc-head">
+    <div class="brand">${esc(businessName)}</div>
+    <h1>Sales — detailed log</h1>
+    <p class="meta">Period: ${esc(rangeLabel)}</p>
+    <p class="meta">Document generated: ${esc(generatedStamp())}</p>
+    <p class="meta">Currency: Nigerian Naira (₦). One section per released order (checkout).</p>
+  </div>
+
+  <h2>Summary</h2>
+  <div class="summary-box">
+    <table><tbody>
+      <tr><td>Orders (checkouts)</td><td class="num">${orders.length}</td></tr>
+      <tr><td>Line-item rows</td><td class="num">${lineRows}</td></tr>
+      <tr><td>Total units (bundles) sold</td><td class="num">${units}</td></tr>
+      <tr><td>— Cash</td><td class="num">${naira(cash)}</td></tr>
+      <tr><td>— Transfer</td><td class="num">${naira(transfer)}</td></tr>
+      <tr><td>— POS</td><td class="num">${naira(pos)}</td></tr>
+      <tr><td>— Credit (on account)</td><td class="num">${naira(credit)}</td></tr>
+      <tr><td>VAT (7.5%)</td><td class="num">${naira(vat)}</td></tr>
+      <tr><td><strong>Gross total (incl. VAT)</strong></td><td class="num"><strong>${naira(gross)}</strong></td></tr>
+    </tbody></table>
+  </div>
+
+  <h2>Order index</h2>
+  <table>
+    <thead><tr><th class="num">#</th><th>Order</th><th>Date &amp; time</th><th>Staff</th><th>Paid / customer</th><th class="num">Lines</th><th class="num">Total</th></tr></thead>
+    <tbody>${indexRows || '<tr><td colspan="7" style="text-align:center;color:#888">No orders in this period.</td></tr>'}</tbody>
+  </table>
+
+  <h2>Order details</h2>
+  ${orders.length ? detailBlocks : "<p>No orders to detail.</p>"}
+
+  <div class="foot">${esc(businessName)} · detailed sales log — use your browser's Print → Save as PDF to archive.</div>
 </body></html>`;
 }
 

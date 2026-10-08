@@ -1,4 +1,4 @@
-import type { LoginResponse, ReportId, ReportTable } from "@tissue/shared";
+import type { LoginResponse, ReportId, ReportTable, SalesOrder, ProductSalesRow } from "@tissue/shared";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8787";
 
@@ -23,4 +23,18 @@ async function getJson<T>(url: string, token: string): Promise<T> {
 export function fetchReportTable(token: string, id: ReportId, from: string, to: string): Promise<ReportTable> {
   const qs = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   return getJson<ReportTable>(`${API_URL}/reports/table/${id}?${qs}`, token);
+}
+
+/** Fetch order-grouped sales detail (real checkouts with line items). */
+export async function fetchSalesOrders(token: string, from: string, to: string): Promise<SalesOrder[]> {
+  const qs = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  const r = await getJson<{ orders: SalesOrder[] }>(`${API_URL}/reports/sales-orders?${qs}`, token);
+  return r.orders ?? [];
+}
+
+/** Fetch top-selling products (structured) for cards / compare / mix chart. */
+export async function fetchTopSellers(token: string, from: string, to: string): Promise<ProductSalesRow[]> {
+  const qs = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  const r = await getJson<{ products: ProductSalesRow[] }>(`${API_URL}/reports/top-sellers?${qs}`, token);
+  return r.products ?? [];
 }
