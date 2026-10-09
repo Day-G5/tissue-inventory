@@ -114,7 +114,7 @@ export function Credit({ db, user }: { db: Database; user: SessionUser }) {
                 </td>
                 <td className="px-3 py-2 text-gray-500">
                   {r.order_no}
-                  <div className="text-xs text-gray-400">{new Date(r.created_at).toLocaleDateString("en-NG", { dateStyle: "short" })}</div>
+                  <div className="text-xs text-gray-400">{new Date(r.created_at).toLocaleString("en-NG", { dateStyle: "short", timeStyle: "short" })}</div>
                 </td>
                 <td className="px-3 py-2 text-right">{formatNaira(r.total_kobo)}</td>
                 <td className="px-3 py-2 text-right text-gray-500">{formatNaira(r.paid_kobo)}</td>
