@@ -181,7 +181,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
     // Warn (don't block) on a modified price or selling beyond what's in stock.
     const warnings: string[] = [];
     if (unit !== p.sell_price_kobo) {
-      warnings.push(`Price is ${formatNaira(unit)} ex-VAT, not the standard ${formatNaira(p.sell_price_kobo)}.`);
+      warnings.push(`Price is ${formatNaira(unit)}, not the standard ${formatNaira(p.sell_price_kobo)}.`);
     }
     if (p.qty_on_hand <= 0) {
       warnings.push(`${p.name} is out of stock (0 in stock).`);
@@ -344,13 +344,13 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
           )}
         </div>
         <div className="mt-2 grid grid-cols-6 gap-2">
-          <input ref={priceRef} className="col-span-3 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); qtyRef.current?.focus(); qtyRef.current?.select(); } }} placeholder="₦ ex-VAT" />
+          <input ref={priceRef} className="col-span-3 rounded border px-2 py-2" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); qtyRef.current?.focus(); qtyRef.current?.select(); } }} placeholder="₦ price" />
           <input ref={qtyRef} className="col-span-2 rounded border px-2 py-2" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addLine(); } }} placeholder="Bundles" />
           <button onClick={addLine} className="col-span-1 rounded bg-brand text-white hover:bg-brand-light">Add</button>
         </div>
         {priceModified && selectedProduct && (
           <p className="mt-1 text-xs text-amber-600">
-            ⚠ Modified price — standard is {formatNaira(selectedProduct.sell_price_kobo)} ex-VAT.
+            ⚠ Modified price — standard is {formatNaira(selectedProduct.sell_price_kobo)}.
           </p>
         )}
 
@@ -369,9 +369,7 @@ export function Sell({ db, user }: { db: Database; user: SessionUser }) {
         </table>
 
         <div className="mt-2 border-t pt-2 text-sm">
-          <div className="flex justify-between"><span>Subtotal (ex-VAT)</span><span>{formatNaira(totals.subtotalExKobo)}</span></div>
-          <div className="flex justify-between text-gray-500"><span>VAT (7.5%)</span><span>{formatNaira(totals.vatKobo)}</span></div>
-          <div className="mt-1 flex justify-between text-lg font-bold"><span>Total</span><span>{formatNaira(totals.totalKobo)}</span></div>
+          <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatNaira(totals.totalKobo)}</span></div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2">

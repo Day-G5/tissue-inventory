@@ -16,7 +16,7 @@ export type ReportId =
   | "sales_trend" | "staff_product" | "profit_margin" | "modified_prices"
   | "debtors" | "credit_payments"
   | "stock_balance" | "low_stock" | "stock_movements" | "stock_received" | "removals"
-  | "vat_report" | "audit_log";
+  | "audit_log";
 
 export const REPORT_GROUPS: { group: string; items: { id: ReportId; label: string }[] }[] = [
   { group: "Sales", items: [
@@ -44,7 +44,6 @@ export const REPORT_GROUPS: { group: string; items: { id: ReportId; label: strin
     { id: "removals", label: "Removals / shrinkage" },
   ]},
   { group: "Compliance", items: [
-    { id: "vat_report", label: "VAT report" },
     { id: "audit_log", label: "Staff activity / audit log" },
   ]},
 ];
@@ -125,7 +124,7 @@ async function salesByStaff(q: QueryFn, r: Range): Promise<StaffSalesRow[]> {
 }
 
 export interface ProductSalesRow { id: string; name: string; brand: string | null; qty: number; revenue: number }
-/** Products ranked by revenue (ex-VAT) over a range. Shared by the dashboards' top-seller cards + mix chart. */
+/** Products ranked by revenue over a range. Shared by the dashboards' top-seller cards + mix chart. */
 export async function topProducts(q: QueryFn, r: Range): Promise<ProductSalesRow[]> {
   return q(
     `SELECT p.id, p.name, p.brand, COALESCE(SUM(oi.qty),0) AS qty, COALESCE(SUM(oi.line_total_kobo),0) AS revenue
@@ -352,9 +351,7 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
         columns: [{ label: "Metric" }, { label: "Amount", right: true }, { label: "Share", right: true }],
         rows: [
           ["Sales (count)", String(s.n), ""],
-          ["Gross (incl. VAT)", naira(s.total), ""],
-          ["Subtotal (ex-VAT)", naira(s.sub), ""],
-          ["VAT (7.5%)", naira(s.vat), ""],
+          ["Total sales", naira(s.total), ""],
           ["— Cash", naira(s.cash), pct(s.cash, s.total)],
           ["— Transfer", naira(s.transfer), pct(s.transfer, s.total)],
           ["— POS", naira(s.pos), pct(s.pos, s.total)],
@@ -363,24 +360,12 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
         note: s.credit > 0 ? "Credit = goods sold on account this period; money collected shows in 'Credit payments received'." : undefined,
       };
     }
-    case "vat_report": {
-      const s = await salesSummary(q, r);
-      return {
-        columns: [{ label: "Metric" }, { label: "Amount", right: true }],
-        rows: [
-          ["Sales (count)", String(s.n)],
-          ["Taxable sales (ex-VAT)", naira(s.sub)],
-          ["Output VAT collected (7.5%)", naira(s.vat)],
-          ["Gross (incl. VAT)", naira(s.total)],
-        ],
-      };
-    }
     case "best_sellers": {
       const rows = await topProducts(q, r);
       const totRev = rows.reduce((a, x) => a + x.revenue, 0);
       const totQty = rows.reduce((a, x) => a + x.qty, 0);
       return {
-        columns: [{ label: "#" }, { label: "Product" }, { label: "Brand" }, { label: "Bundles", right: true }, { label: "Revenue ex-VAT", right: true }, { label: "Share", right: true }],
+        columns: [{ label: "#" }, { label: "Product" }, { label: "Brand" }, { label: "Bundles", right: true }, { label: "Revenue", right: true }, { label: "Share", right: true }],
         rows: rows.map((x, i) => [String(i + 1), x.name, x.brand ?? "—", String(x.qty), naira(x.revenue), pct(x.revenue, totRev)]),
         footer: ["", "Total", "", String(totQty), naira(totRev), "100%"],
       };
@@ -400,7 +385,7 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
       const totRev = rows.reduce((a, x) => a + x.revenue, 0);
       const totQty = rows.reduce((a, x) => a + x.qty, 0);
       return {
-        columns: [{ label: id === "sales_by_category" ? "Category" : "Brand" }, { label: "Bundles", right: true }, { label: "Revenue ex-VAT", right: true }, { label: "Share", right: true }],
+        columns: [{ label: id === "sales_by_category" ? "Category" : "Brand" }, { label: "Bundles", right: true }, { label: "Revenue", right: true }, { label: "Share", right: true }],
         rows: rows.map((x) => [x.label, String(x.qty), naira(x.revenue), pct(x.revenue, totRev)]),
         footer: ["Total", String(totQty), naira(totRev), "100%"],
       };
@@ -408,15 +393,15 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
     case "sales_trend": {
       const rows = await salesTrend(q, r);
       return {
-        columns: [{ label: "Day" }, { label: "Sales", right: true }, { label: "Total", right: true }, { label: "VAT", right: true }],
-        rows: rows.map((x) => [x.day, String(x.n), naira(x.total), naira(x.vat)]),
-        footer: ["Total", String(rows.reduce((a, x) => a + x.n, 0)), naira(rows.reduce((a, x) => a + x.total, 0)), naira(rows.reduce((a, x) => a + x.vat, 0))],
+        columns: [{ label: "Day" }, { label: "Sales", right: true }, { label: "Total", right: true }],
+        rows: rows.map((x) => [x.day, String(x.n), naira(x.total)]),
+        footer: ["Total", String(rows.reduce((a, x) => a + x.n, 0)), naira(rows.reduce((a, x) => a + x.total, 0))],
       };
     }
     case "staff_product": {
       const rows = await staffProduct(q, r);
       return {
-        columns: [{ label: "Staff" }, { label: "Product" }, { label: "Bundles", right: true }, { label: "Revenue ex-VAT", right: true }],
+        columns: [{ label: "Staff" }, { label: "Product" }, { label: "Bundles", right: true }, { label: "Revenue", right: true }],
         rows: rows.map((x) => [x.staff, x.product, String(x.qty), naira(x.revenue)]),
       };
     }
@@ -426,7 +411,7 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
       const totCost = rows.reduce((a, x) => a + x.cost, 0);
       const totProfit = totRev - totCost;
       return {
-        columns: [{ label: "Product" }, { label: "Bundles", right: true }, { label: "Revenue ex-VAT", right: true }, { label: "Cost", right: true }, { label: "Profit", right: true }, { label: "Margin", right: true }],
+        columns: [{ label: "Product" }, { label: "Bundles", right: true }, { label: "Revenue", right: true }, { label: "Cost", right: true }, { label: "Profit", right: true }, { label: "Margin", right: true }],
         rows: rows.map((x) => {
           const profit = x.revenue - x.cost;
           return [x.name, String(x.qty), naira(x.revenue), naira(x.cost), naira(profit), pct(profit, x.revenue)];
@@ -472,7 +457,7 @@ export async function buildReport(q: QueryFn, id: ReportId, r: Range): Promise<R
       const totLast = rows.reduce((a, p) => a + p.qty_on_hand * p.cost_price_kobo, 0);
       const totSell = rows.reduce((a, p) => a + p.qty_on_hand * p.sell_price_kobo, 0);
       return {
-        columns: [{ label: "Product" }, { label: "On hand", right: true }, { label: "Value @ avg cost", right: true }, { label: "Value @ last cost", right: true }, { label: "Sell value ex-VAT", right: true }, { label: "Status" }],
+        columns: [{ label: "Product" }, { label: "On hand", right: true }, { label: "Value @ avg cost", right: true }, { label: "Value @ last cost", right: true }, { label: "Sell value", right: true }, { label: "Status" }],
         rows: rows.map((p) => [p.name, String(p.qty_on_hand), naira(p.qty_on_hand * p.avg_cost_kobo), naira(p.qty_on_hand * p.cost_price_kobo), naira(p.qty_on_hand * p.sell_price_kobo), p.low ? "LOW" : ""]),
         footer: ["Total", "", naira(totAvg), naira(totLast), naira(totSell), ""],
         note: "Value @ avg cost is your book value (weighted-average purchase price); value @ last cost is the replacement value at today's price.",
@@ -605,7 +590,6 @@ export function salesOrdersToHtml(businessName: string, rangeLabel: string, orde
   const lineRows = orders.reduce((n, o) => n + o.lines.length, 0);
   const units = orders.reduce((n, o) => n + o.lines.reduce((s, l) => s + l.qty, 0), 0);
   const gross = orders.reduce((n, o) => n + o.total_kobo, 0);
-  const vat = orders.reduce((n, o) => n + o.vat_kobo, 0);
   const sumBy = (pred: (o: SalesOrder) => boolean) => orders.filter(pred).reduce((n, o) => n + o.total_kobo, 0);
   const cash = sumBy((o) => !o.is_credit && (o.payment_method == null || o.payment_method === "cash"));
   const transfer = sumBy((o) => !o.is_credit && o.payment_method === "transfer");
@@ -673,8 +657,7 @@ export function salesOrdersToHtml(businessName: string, rangeLabel: string, orde
       <tr><td>— Transfer</td><td class="num">${naira(transfer)}</td></tr>
       <tr><td>— POS</td><td class="num">${naira(pos)}</td></tr>
       <tr><td>— Credit (on account)</td><td class="num">${naira(credit)}</td></tr>
-      <tr><td>VAT (7.5%)</td><td class="num">${naira(vat)}</td></tr>
-      <tr><td><strong>Gross total (incl. VAT)</strong></td><td class="num"><strong>${naira(gross)}</strong></td></tr>
+      <tr><td><strong>Total</strong></td><td class="num"><strong>${naira(gross)}</strong></td></tr>
     </tbody></table>
   </div>
 

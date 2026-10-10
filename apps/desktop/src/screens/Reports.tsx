@@ -121,7 +121,7 @@ function Overview({ query }: { query: QueryFn }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-xl bg-white p-5 shadow">
           <h3 className="font-semibold text-brand">All-time top selling</h3>
-          <p className="mb-3 text-xs text-gray-400">Total revenue (ex-VAT), all dates.</p>
+          <p className="mb-3 text-xs text-gray-400">Total revenue, all dates.</p>
           <TopSellersList items={allTime} loading={loading} max={12} />
         </div>
         <div className="rounded-xl bg-white p-5 shadow">
@@ -334,7 +334,7 @@ function SalesDetail({ query }: { query: QueryFn }) {
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <div className="grid grid-cols-3 gap-4">
-        <HeroStat label="Gross (incl. VAT)" value={formatNaira(totals.gross)} big />
+        <HeroStat label="Total sales" value={formatNaira(totals.gross)} big />
         <HeroStat label="Orders" value={String(totals.count)} />
         <HeroStat label="Units sold" value={String(totals.units)} />
       </div>

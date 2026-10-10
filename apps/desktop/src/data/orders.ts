@@ -20,7 +20,7 @@ export interface CartLine {
   product_id: string;
   name: string;
   qty: number; // bundles
-  unit_price_kobo: number; // ex-VAT bundle price
+  unit_price_kobo: number; // flat selling price per bundle
   vat_rate_bps: number;
 }
 

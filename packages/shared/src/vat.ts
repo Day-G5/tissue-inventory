@@ -1,35 +1,23 @@
-import { DEFAULT_VAT_BPS } from "./constants.js";
-
-/** VAT amount (kobo) on an ex-VAT amount, at a rate in basis points. */
-export function vatKobo(exVatKobo: number, bps: number = DEFAULT_VAT_BPS): number {
-  return Math.round((exVatKobo * bps) / 10000);
-}
-
-/** VAT-inclusive amount (kobo). */
-export function inclusiveKobo(exVatKobo: number, bps: number = DEFAULT_VAT_BPS): number {
-  return exVatKobo + vatKobo(exVatKobo, bps);
-}
+// VAT has been removed from the app: prices are flat. The cost price and the
+// selling price are entered as final figures (any VAT is handled before entry),
+// so the app adds nothing and breaks nothing out. These helpers are kept with a
+// VAT-free shape so existing call sites and the dormant order columns
+// (subtotal_ex_vat_kobo / vat_kobo) keep working without a migration.
 
 export interface VatLine {
-  unit_price_kobo: number; // ex-VAT, per bundle
+  unit_price_kobo: number; // flat selling price per bundle
   qty: number;
-  vat_rate_bps: number;
+  vat_rate_bps?: number; // dormant; ignored
 }
 
 export interface VatTotals {
-  subtotalExKobo: number;
-  vatKobo: number;
-  totalKobo: number; // inclusive
+  subtotalExKobo: number; // == totalKobo (no VAT split)
+  vatKobo: number; // always 0
+  totalKobo: number;
 }
 
-/** Order totals with per-line VAT (handles mixed rates). */
+/** Order totals: the total is simply the sum of the line totals. No VAT. */
 export function orderVatTotals(lines: VatLine[]): VatTotals {
-  let subtotalEx = 0;
-  let vat = 0;
-  for (const l of lines) {
-    const ex = l.unit_price_kobo * l.qty;
-    subtotalEx += ex;
-    vat += vatKobo(ex, l.vat_rate_bps);
-  }
-  return { subtotalExKobo: subtotalEx, vatKobo: vat, totalKobo: subtotalEx + vat };
+  const total = lines.reduce((sum, l) => sum + l.unit_price_kobo * l.qty, 0);
+  return { subtotalExKobo: total, vatKobo: 0, totalKobo: total };
 }

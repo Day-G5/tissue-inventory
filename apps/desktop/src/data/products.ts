@@ -16,7 +16,7 @@ export interface NewProduct {
   item_code?: string | null;
   barcode?: string | null;
   unit_in_bundle?: number | null;
-  sell_price_kobo: number; // bundle price EX-VAT
+  sell_price_kobo: number; // flat bundle selling price
   cost_price_kobo: number;
   vat_rate_bps?: number;
   low_stock_level: number;
@@ -69,7 +69,7 @@ export interface ProductEdit {
   brand?: string | null;
   category?: string | null;
   unit_in_bundle?: number | null;
-  sell_price_kobo: number; // ex-VAT bundle price
+  sell_price_kobo: number; // flat bundle selling price
   cost_price_kobo: number;
   low_stock_level: number;
 }

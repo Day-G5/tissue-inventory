@@ -4,14 +4,14 @@ import type { Database } from "../data/db.js";
 import type { SessionUser } from "../data/auth.js";
 import { listProducts, createProduct, updateProduct } from "../data/products.js";
 import { useToasts, ToastHost } from "../components/Toast.js";
-import { formatNaira, koboToNaira, nairaToKobo, inclusiveKobo, type Product } from "@tissue/shared";
+import { formatNaira, koboToNaira, nairaToKobo, type Product } from "@tissue/shared";
 
 interface FormState {
   name: string;
   brand: string;
   category: string;
   unit: string; // units per bundle
-  sell: string; // bundle price EX-VAT (naira)
+  sell: string; // bundle selling price (naira)
   low: string;
 }
 
@@ -75,8 +75,7 @@ export function Products({ db, user }: { db: Database; user: SessionUser }) {
             <tr>
               <th className="px-3 py-2">Product</th>
               <th className="px-3 py-2">Brand</th>
-              <th className="px-3 py-2 text-right">Bundle ex-VAT</th>
-              <th className="px-3 py-2 text-right">Incl. VAT</th>
+              <th className="px-3 py-2 text-right">Price</th>
               <th className="px-3 py-2 text-right">On hand</th>
               <th className="px-3 py-2"></th>
             </tr>
@@ -90,7 +89,6 @@ export function Products({ db, user }: { db: Database; user: SessionUser }) {
                 </td>
                 <td className="px-3 py-2 text-gray-500">{p.brand ?? "—"}</td>
                 <td className="px-3 py-2 text-right">{formatNaira(p.sell_price_kobo)}</td>
-                <td className="px-3 py-2 text-right text-gray-500">{formatNaira(inclusiveKobo(p.sell_price_kobo, p.vat_rate_bps))}</td>
                 <td className={"px-3 py-2 text-right " + (p.qty_on_hand <= p.low_stock_level ? "font-semibold text-red-600" : "")}>{p.qty_on_hand}</td>
                 <td className="px-3 py-2 text-right"><button onClick={() => setModal({ product: p })} className="text-brand underline">Edit</button></td>
               </tr>
@@ -194,7 +192,7 @@ function ProductModal({
             <input className="mb-3 w-full rounded border px-3 py-2" inputMode="numeric" value={form.low} onChange={set("low")} placeholder="5" />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-medium">Sell ₦ <span className="font-normal text-gray-400">(ex-VAT/bundle)</span></label>
+            <label className="mb-1 block text-sm font-medium">Sell ₦ <span className="font-normal text-gray-400">(per bundle)</span></label>
             <input className="mb-3 w-full rounded border px-3 py-2" inputMode="decimal" value={form.sell} onChange={set("sell")} placeholder="Bundle price" />
           </div>
         </div>

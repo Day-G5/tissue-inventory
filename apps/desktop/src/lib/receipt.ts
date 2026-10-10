@@ -88,12 +88,10 @@ export function buildReceiptHtml(
     <div><span>Served by</span><span>${esc(servedBy)}</span></div>
   </div>
   <table>
-    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price ex-VAT</th><th class="num">Total</th></tr></thead>
+    <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
   <div class="totals">
-    <div><span>Subtotal (ex-VAT)</span><span>${formatNaira(order.subtotal_ex_vat_kobo)}</span></div>
-    <div><span>VAT (7.5%)</span><span>${formatNaira(order.vat_kobo)}</span></div>
     <div class="grand"><span>TOTAL</span><span>${formatNaira(order.total_kobo)}</span></div>
   </div>
   ${order.note ? `<div class="meta" style="margin-top:8px"><em>${esc(order.note)}</em></div>` : ""}

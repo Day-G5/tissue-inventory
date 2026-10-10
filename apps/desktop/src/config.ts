@@ -3,7 +3,7 @@
 export const BUSINESS_NAME = "Timsur Farms";
 export const BUSINESS_TAGLINE = "Sales & Inventory";
 // Keep in sync with src-tauri/tauri.conf.json → version.
-export const APP_VERSION = "0.1.25";
+export const APP_VERSION = "0.1.26";
 
 // Cloud sync defaults, injected at BUILD TIME from apps/desktop/.env (gitignored)
 // so the device token is never committed. VITE_DEVICE_TOKEN must match the

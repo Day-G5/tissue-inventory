@@ -41,7 +41,7 @@ export const ProductSchema = z.object({
   unit_in_bundle: qty.nullable().optional(),
   vat_rate_bps: z.number().int(), // 750 = 7.5%
   cost_price_kobo: kobo, // Timsur's purchase cost (may be 0 until known)
-  sell_price_kobo: kobo, // BUNDLE price EX-VAT
+  sell_price_kobo: kobo, // flat BUNDLE selling price
   low_stock_level: qty,
   qty_on_hand: qty,
   active: boolInt,
